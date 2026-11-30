@@ -4,6 +4,7 @@
 
 # User / Documentation (thư mục docs đã thêm trước đó)
 docs/
+project1_api/PLAN.md
 
 # --- Python & Bytecode ---
 __pycache__/
@@ -119,3 +120,8 @@ desktop.ini
 *.fls
 *.synctex.gz
 *.toc
+
+# --- Personal Notes & Plans ---
+PLAN.md
+**/PLAN.md
+*PLAN*.md
