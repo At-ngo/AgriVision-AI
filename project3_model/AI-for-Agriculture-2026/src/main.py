@@ -21,6 +21,7 @@ from src.modules.dataset import (
     split_dataset,
 )
 from src.models.model import build_model, build_multimodal_model
+from src.modules.splits import load_physical_split
 from src.modules.trainer import Trainer
 from src.modules.evaluate import Evaluator
 from src.modules.inference import Inferencer
@@ -75,10 +76,12 @@ def main():
         cfg.TRAIN_MS_DIR  = os.path.join(cfg.TRAIN_DIR, 'MS')
 
         validation_path = os.path.join(cfg.DATA_DIR, 'validation')
-        if os.path.exists(validation_path):
-            cfg.VALIDATION_RGB_DIR = os.path.join(validation_path, 'RGB')
-            cfg.VALIDATION_HS_DIR  = os.path.join(validation_path, 'HS')
-            cfg.VALIDATION_MS_DIR  = os.path.join(validation_path, 'MS')
+        for modality in ('RGB', 'HS', 'MS'):
+            cfg[f'VALIDATION_{modality}_DIR'] = (
+                os.path.join(validation_path, modality) if os.path.isdir(validation_path) else None)
+        supplied_manifest = os.path.join(cfg.DATA_DIR, 'split_manifest.csv')
+        if os.path.isfile(supplied_manifest):
+            cfg.SPLIT_MANIFEST_PATH = supplied_manifest
 
         val_path = os.path.join(cfg.DATA_DIR, 'val')
         test_path = os.path.join(cfg.DATA_DIR, 'test')
@@ -190,13 +193,8 @@ def main():
     validation_rgb = getattr(cfg, 'VALIDATION_RGB_DIR', None)
     use_physical_validation = validation_rgb and os.path.exists(validation_rgb)
     if use_physical_validation:
-        train_files = list_image_files(train_rgb)
-        val_files = list_image_files(validation_rgb)
-        all_labels = sorted({
-            label_from_filename(f)
-            for f in train_files + val_files
-        })
-        class_to_idx = {c: i for i, c in enumerate(all_labels)}
+        train_files, val_files, class_to_idx = load_physical_split(
+            train_rgb, validation_rgb, split_manifest_cfg)
         print(f"[Split] Source        : physical folders ({cfg.TRAIN_DIR} + {os.path.dirname(validation_rgb)})")
     elif split_manifest_cfg:
         split_manifest_cfg = os.path.abspath(split_manifest_cfg)
@@ -404,6 +402,9 @@ def main():
         is_multimodal=is_multimodal,
         output_dir=output_dir,
         class_names=class_names,
+        serving_config={"model_name": cfg.MODEL_NAME, "image_size": cfg.IMG_SIZE,
+                        "dropout": getattr(cfg, "DROPOUT_P", 0.3 if is_multimodal else 0.0),
+                        "fusion_type": getattr(cfg, "FUSION_TYPE", "ss_cfnet")},
         log_batch_every=getattr(cfg, 'LOG_BATCH_EVERY_N', 0),
         log_confusion_every=getattr(cfg, 'LOG_CONFUSION_EVERY_N', 1),
         unfreeze_epoch=unfreeze_epoch,

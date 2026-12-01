@@ -36,6 +36,8 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 from torch.utils.data import DataLoader
 
+from src.modules.spectral import chemometric_features
+from src.modules.splits import load_physical_split
 from src.models.model import build_multimodal_model
 from src.modules.dataset import (
     MultimodalDataset,
@@ -81,64 +83,9 @@ def extract_chemometric_features(hs_dir: str, ms_dir: str, rgb_dir: str, file_li
         )
         rgb = np.asarray(Image.open(rgb_path).convert("RGB"), dtype=np.float32) / 255.0
 
-        is_valid_hs = float(hs.max() > 0)
-        valid_hs_flags.append(is_valid_hs)
-
-        # 1. HS Foreground-masked L2-normalized / SNV spectrum (illumination invariant)
-        norm = np.linalg.norm(hs, axis=0, keepdims=True) + 1e-6
-        h_norm = hs / norm
-        mask = norm[0] > np.percentile(norm[0], 25)
-        if mask.sum() < 5:
-            mask = np.ones((32, 32), dtype=bool)
-        h_fg = h_norm[:, mask]  # (125, N_fg)
-        mean_spec = h_fg.mean(axis=1)
-        std_spec = h_fg.std(axis=1)
-
-        # Smoothed 1st & 2nd spectral derivatives (Red-Edge slope & inflection point)
-        kernel = np.ones(5, dtype=np.float32) / 5.0
-        smooth_spec = np.convolve(mean_spec, kernel, mode="valid")
-        d1 = np.diff(smooth_spec)
-        d2 = np.diff(d1)
-
-        # 25 sub-bands & all pairwise Normalized Difference Spectral Indices (NDSI)
-        sub25 = mean_spec.reshape(25, 5).mean(axis=1)
-        sub25_std = h_fg.reshape(25, 5, -1).mean(axis=1).std(axis=1)
-        ratios = []
-        for i in range(25):
-            for j in range(i + 1, 25):
-                ratios.append((sub25[j] - sub25[i]) / (sub25[j] + sub25[i] + 1e-6))
-
-        # 2. MS normalized quantiles, spatial spot gradients, and Vegetation Indices
-        m_norm = ms / (np.linalg.norm(ms, axis=0, keepdims=True) + 1e-6)
-        q_ms = np.percentile(m_norm, [10, 25, 50, 75, 90], axis=(1, 2)).flatten()
-        dx_ms = np.abs(ms[:, :, 1:] - ms[:, :, :-1]).mean(axis=(1, 2)) / (ms.mean(axis=(1, 2)) + 1e-6)
-        dy_ms = np.abs(ms[:, 1:, :] - ms[:, :-1, :]).mean(axis=(1, 2)) / (ms.mean(axis=(1, 2)) + 1e-6)
-
-        eps = 1e-5
-        ndvi = (ms[4] - ms[2]) / (ms[4] + ms[2] + eps)
-        ndre = (ms[4] - ms[3]) / (ms[4] + ms[3] + eps)
-        gndvi = (ms[4] - ms[1]) / (ms[4] + ms[1] + eps)
-        q_vi = np.concatenate([
-            np.percentile(ndvi, [10, 25, 50, 75, 90]),
-            np.percentile(ndre, [10, 25, 50, 75, 90]),
-            np.percentile(gndvi, [10, 25, 50, 75, 90]),
-        ])
-
-        # 3. RGB spatial quantiles & color ratios (captures localized orange/brown rust spots)
-        c_flat = rgb.reshape(-1, 3)
-        q_rgb = np.percentile(c_flat, [10, 25, 50, 75, 90], axis=0).flatten()
-        r_g = (rgb[:, :, 0] - rgb[:, :, 1]) / (rgb[:, :, 0] + rgb[:, :, 1] + 1e-6)
-        g_b = (rgb[:, :, 1] - rgb[:, :, 2]) / (rgb[:, :, 1] + rgb[:, :, 2] + 1e-6)
-        q_rg = np.percentile(r_g, [10, 25, 50, 75, 90, 95])
-        q_gb = np.percentile(g_b, [10, 25, 50, 75, 90, 95])
-
-        vec = np.concatenate([
-            mean_spec, std_spec, d1, d2,
-            sub25, sub25_std, np.array(ratios, dtype=np.float32),
-            q_ms, dx_ms, dy_ms, q_vi,
-            q_rgb, q_rg, q_gb,
-        ])
-        feats.append(vec)
+        vector, valid_hs = chemometric_features(hs, ms, rgb)
+        feats.append(vector)
+        valid_hs_flags.append(float(valid_hs))
 
     X = np.nan_to_num(np.array(feats, dtype=np.float32))
     return X, np.array(valid_hs_flags, dtype=np.float32)
@@ -197,10 +144,7 @@ def parse_args():
     parser.add_argument(
         "--wandb_api_key",
         type=str,
-        default=os.environ.get(
-            "WANDB_API_KEY",
-            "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",
-        ),
+        default=os.environ.get("WANDB_API_KEY"),
     )
     return parser.parse_args()
 
@@ -219,7 +163,16 @@ def main():
     set_seed(cfg.SEED)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    train_files, val_files, class_to_idx = load_split_manifest(cfg.SPLIT_MANIFEST_PATH)
+    validation_rgb = getattr(cfg, 'VALIDATION_RGB_DIR', None)
+    if validation_rgb:
+        train_files, val_files, class_to_idx = load_physical_split(
+            cfg.TRAIN_RGB_DIR, validation_rgb, cfg.SPLIT_MANIFEST_PATH)
+    else:
+        train_files, val_files, class_to_idx = load_split_manifest(
+            cfg.SPLIT_MANIFEST_PATH, img_dir=cfg.TRAIN_RGB_DIR)
+    validation_hs = getattr(cfg, 'VALIDATION_HS_DIR', None) or cfg.TRAIN_HS_DIR
+    validation_ms = getattr(cfg, 'VALIDATION_MS_DIR', None) or cfg.TRAIN_MS_DIR
+    validation_rgb = validation_rgb or cfg.TRAIN_RGB_DIR
     idx_to_class = {v: k for k, v in class_to_idx.items()}
     class_names = [idx_to_class[i] for i in range(len(class_to_idx))]
 
@@ -233,7 +186,7 @@ def main():
     # 1. Extract Chemometric Features
     print("\n[1/5] Extracting 916-dim chemometric spectral features (Train & Val)...")
     X_tr, valid_tr = extract_chemometric_features(cfg.TRAIN_HS_DIR, cfg.TRAIN_MS_DIR, cfg.TRAIN_RGB_DIR, train_files)
-    X_va, valid_va = extract_chemometric_features(cfg.TRAIN_HS_DIR, cfg.TRAIN_MS_DIR, cfg.TRAIN_RGB_DIR, val_files)
+    X_va, valid_va = extract_chemometric_features(validation_hs, validation_ms, validation_rgb, val_files)
     nz_tr = valid_tr > 0.5
     print(f"      Feature dim: {X_tr.shape[1]} | Valid HS train: {int(nz_tr.sum())}/{len(y_tr)}, val: {int(valid_va.sum())}/{len(y_va)}")
 
@@ -263,9 +216,9 @@ def main():
 
     _, tfm_val = get_transforms(cfg)
     val_ds = MultimodalDataset(
-        cfg.TRAIN_HS_DIR,
-        cfg.TRAIN_MS_DIR,
-        cfg.TRAIN_RGB_DIR,
+        validation_hs,
+        validation_ms,
+        validation_rgb,
         transform=tfm_val,
         file_list=val_files,
         class_to_idx=class_to_idx,
@@ -355,7 +308,8 @@ def main():
     if args.wandb:
         import wandb
 
-        os.environ["WANDB_API_KEY"] = args.wandb_api_key
+        if args.wandb_api_key:
+            os.environ["WANDB_API_KEY"] = args.wandb_api_key
         run = wandb.init(
             project=args.wandb_project,
             entity=args.wandb_entity,

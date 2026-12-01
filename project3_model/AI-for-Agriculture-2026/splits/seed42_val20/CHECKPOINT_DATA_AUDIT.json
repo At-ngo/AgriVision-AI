@@ -1,0 +1,49 @@
+{
+  "checkpoint_sha256": "8559c9aecb93613258d39cbb58825410bf0b4ee8813bc91cd97fc6b57a070be3",
+  "training_manifest_sha256": "383bfe65971e130efb367ecf9d4c3a8a91d2139951e84d3ddb0b6892bd8e8ca4",
+  "nonzero_hs_training_samples": 461,
+  "zero_hs_samples": {
+    "train": [
+      "Health_hyper_153.png",
+      "Health_hyper_76.png",
+      "Health_hyper_38.png",
+      "Health_hyper_67.png",
+      "Health_hyper_26.png",
+      "Health_hyper_23.png",
+      "Health_hyper_167.png",
+      "Health_hyper_12.png",
+      "Other_hyper_102.png",
+      "Other_hyper_122.png",
+      "Other_hyper_174.png",
+      "Other_hyper_121.png",
+      "Other_hyper_26.png",
+      "Other_hyper_155.png",
+      "Other_hyper_50.png",
+      "Other_hyper_163.png",
+      "Other_hyper_64.png",
+      "Other_hyper_113.png",
+      "Other_hyper_22.png"
+    ],
+    "validation": [
+      "Health_hyper_34.png",
+      "Other_hyper_160.png",
+      "Other_hyper_31.png",
+      "Other_hyper_149.png"
+    ]
+  },
+  "components": {
+    "svm_clf": {
+      "sample_count_matches": true,
+      "scaler_mean_matches": true,
+      "scaler_variance_matches": true,
+      "support_vectors": 374,
+      "all_support_vectors_match_training_rows": true,
+      "max_support_vector_match_error": 9.5367431640625e-07
+    },
+    "lr_clf": {
+      "sample_count_matches": true,
+      "scaler_mean_matches": true,
+      "scaler_variance_matches": true
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "source_folder_url": "https://drive.google.com/drive/folders/1a7OE_OZG2wfGU7VjhK_AMqB5bcw0ReDe",
+  "archive_url": "https://drive.google.com/file/d/1KIQV4Xrk7Qq5p55QgY5E-4WxYGr3DuYo/view",
+  "manifest_url": "https://drive.google.com/file/d/1WzQ_vBm6narM7GDUgFOIoN8J3Xjm7wne/view",
+  "source_type": "user_supplied_presplit_dataset",
+  "archive_sha256": "5f2482548bb102fdc3d053053a0e249515c42eb86f4cf6236303132e688ed5d2",
+  "manifest_sha256": "383bfe65971e130efb367ecf9d4c3a8a91d2139951e84d3ddb0b6892bd8e8ca4",
+  "samples": {
+    "train": 480,
+    "validation": 120,
+    "val": 300
+  },
+  "image_files_verified_against_local_original": 2700,
+  "validation_filenames_match_previous_recreation": true,
+  "note": "The supplied Drive split is preserved exactly. Initial spectral audit: SVM/LR statistics match 461 nonzero-HS training samples and all 374 SVM support vectors match training rows. After the SS-CFNet checkpoint was supplied, a separate local validation reproduced DL 80/120 and full Hybrid 88/120; this does not establish the original training run identity.",
+  "available_spectral_components_match": true,
+  "full_hybrid_training_run_identity_verified": false,
+  "checkpoint_data_audit": "CHECKPOINT_DATA_AUDIT.json",
+  "local_validation": {
+    "dl_checkpoint_sha256": "33d7903ee90e0f722e02b57515660fc572b6d034cff14d44cc063cbbd63ac3ee",
+    "dl_without_tta_accuracy": 0.6666666666666666,
+    "hybrid_accuracy": 0.7333333333333333,
+    "hybrid_macro_f1": 0.7271274619100705,
+    "samples": 120,
+    "reproduce_command": "python export_experiment_report.py"
+  }
+}

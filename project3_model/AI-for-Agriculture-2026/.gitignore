@@ -40,6 +40,8 @@ tools/
 !TONG_HOP_THUC_NGHIEM.csv
 !TONG_HOP_CHECKPOINT.csv
 !submission_hybrid_v6.csv
+!splits/seed42_val20/split_manifest.csv
+!splits/seed42_val20/split_summary.csv
 !outputs/hybrid_v6_val_confusion_matrix.png
 !outputs/research_benchmark_v6.png
 !outputs/overfit_analysis_v5_vs_v6.png

@@ -59,6 +59,34 @@ A PyTorch-based modular pipeline for RGB agricultural image classification. Feat
 
 ## Setup
 
+### Dữ liệu đã chia sẵn từ Drive
+
+Dữ liệu local hiện dùng `Data/seed42_val20`, tải từ [thư mục Drive do người dùng cung cấp](https://drive.google.com/drive/folders/1a7OE_OZG2wfGU7VjhK_AMqB5bcw0ReDe).
+
+| Thư mục | Số mẫu | Nhãn |
+|---|---:|---|
+| `train/{RGB,MS,HS}` | 480 | Có, 160 mỗi lớp |
+| `validation/{RGB,MS,HS}` | 120 | Có, 40 mỗi lớp |
+| `val/{RGB,MS,HS}` | 300 | Ẩn, dùng nộp Kaggle |
+
+`validation/ground_truth.csv` chứa đáp án `Id,Category`. Manifest gốc được giữ tại
+`Data/seed42_val20/split_manifest.csv` và `splits/seed42_val20/split_manifest.csv`.
+`SOURCE.json` ghi nguồn Drive và checksum; `CHECKPOINT_DATA_AUDIT.json` ghi đối chiếu
+dữ liệu train với các thành phần SVM/LR trong checkpoint hiện có.
+
+`paths_local.yaml` và `run.ps1` mặc định dùng bộ này. Pipeline đọc trực tiếp phần
+train/validation đã chia, kiểm tra khớp manifest, không chia lại 480 mẫu train.
+Hai giá trị `val` và `validation` trong cột split đều được hiểu là holdout có nhãn;
+thư mục `val/` riêng vẫn là tập submission không nhãn.
+
+Ảnh MS có 5 kênh; HS có 125 hoặc 126 kênh trong dữ liệu gốc. Với HS 126 kênh,
+pipeline dùng 125 kênh đầu giống tiền xử lý khi huấn luyện. Có 4 mẫu validation
+HS toàn số 0: cần SS-CFNet để chạy cơ chế fallback của Hybrid đầy đủ; chế độ
+SVM/LR riêng báo lỗi cho các mẫu này.
+
+Dữ liệu ảnh và bản nén nằm trong `Data/` bị Git bỏ qua. Manifest và báo cáo nguồn
+nhỏ được giữ trong `splits/seed42_val20/` để các máy dùng cùng cách chia.
+
 ### Prerequisites
 
 Python 3.8+ is required.
@@ -187,3 +215,5 @@ Kaggle output artifacts are written to `/kaggle/working/outputs/`, including:
 - `submission.csv`
 
 Model names are registered in `src/models/__init__.py` with `register_rgb_backbone(...)`.
+
+Weights & Biases credentials are read from `WANDB_API_KEY` (or an explicit CLI argument). No API key is bundled in the Python entry points or PowerShell launcher. Configure the environment before enabling online experiment tracking; keep credentials outside Git.

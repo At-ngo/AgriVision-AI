@@ -88,6 +88,7 @@ register_rgb_backbone(
 register_model("resnet18_rgb", Resnet18)
 register_model("resnet34_rgb", Resnet34)
 register_model("efficientnet_b0_rgb", EfficientNetB0)
+register_model("efficientnet_b0", EfficientNetB0)
 register_model("convnext_tiny", ConvNeXtTiny)
 
 # ConvNeXt backbone

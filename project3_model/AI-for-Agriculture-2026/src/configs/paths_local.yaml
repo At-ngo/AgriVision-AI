@@ -1,22 +1,28 @@
 # Paths for Local Environment (Windows / CPU / GPU)
-DATA_DIR: 'Data'
+DATA_DIR: 'Data/seed42_val20'
 CHECKPOINT_DIR: 'checkpoints'
 OUTPUT_DIR: 'outputs'
 ROOT_DIR: '.'
 
 # Data directories
-TRAIN_DIR: 'Data/train'
-VAL_DIR: 'Data/val'
+TRAIN_DIR: 'Data/seed42_val20/train'
+VALIDATION_DIR: 'Data/seed42_val20/validation'
+VAL_DIR: 'Data/seed42_val20/val'
 
-TRAIN_RGB_DIR: 'Data/train/RGB'
-TRAIN_HS_DIR: 'Data/train/HS'
-TRAIN_MS_DIR: 'Data/train/MS'
+TRAIN_RGB_DIR: 'Data/seed42_val20/train/RGB'
+TRAIN_HS_DIR: 'Data/seed42_val20/train/HS'
+TRAIN_MS_DIR: 'Data/seed42_val20/train/MS'
+
+# Physical labeled holdout from the user-supplied Drive dataset: 120 samples.
+VALIDATION_RGB_DIR: 'Data/seed42_val20/validation/RGB'
+VALIDATION_HS_DIR: 'Data/seed42_val20/validation/HS'
+VALIDATION_MS_DIR: 'Data/seed42_val20/validation/MS'
 
 # Submission set (Data/val/ không có nhãn)
-VAL_RGB_DIR: 'Data/val/RGB'
-VAL_HS_DIR: 'Data/val/HS'
-VAL_MS_DIR: 'Data/val/MS'
+VAL_RGB_DIR: 'Data/seed42_val20/val/RGB'
+VAL_HS_DIR: 'Data/seed42_val20/val/HS'
+VAL_MS_DIR: 'Data/seed42_val20/val/MS'
 
-TEST_RGB_DIR: 'Data/val/RGB'
-TEST_HS_DIR: 'Data/val/HS'
-TEST_MS_DIR: 'Data/val/MS'
+TEST_RGB_DIR: 'Data/seed42_val20/val/RGB'
+TEST_HS_DIR: 'Data/seed42_val20/val/HS'
+TEST_MS_DIR: 'Data/seed42_val20/val/MS'

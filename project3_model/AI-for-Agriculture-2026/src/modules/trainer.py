@@ -48,6 +48,7 @@ class Trainer:
         unfreeze_target: str = "all",
         early_stopping_patience: int = 0,
         save_best_metric: str = "val_acc",
+        serving_config=None,
     ):
         self.model         = model
         self.train_loader  = train_loader
@@ -61,6 +62,7 @@ class Trainer:
         self.is_multimodal = is_multimodal
         self.output_dir    = output_dir
         self.class_names   = class_names
+        self.serving_config = serving_config or {}
         self.log_batch_every = max(0, int(log_batch_every or 0))
         self.log_confusion_every = max(0, int(log_confusion_every or 0))
         self.unfreeze_epoch = unfreeze_epoch
@@ -453,6 +455,8 @@ class Trainer:
                 'history'             : self.history,
                 'history_rows'        : self.history_rows,
                 'is_multimodal'       : self.is_multimodal,
+                'serving'             : {**self.serving_config, 'class_to_idx': {
+                    name: index for index, name in enumerate(self.class_names or [])}},
             }
 
             last_save_path = self.save_path.replace('.pth', '_last.pth')

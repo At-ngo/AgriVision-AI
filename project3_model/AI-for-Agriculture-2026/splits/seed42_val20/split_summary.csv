@@ -1,0 +1,4 @@
+class_name,train,validation,total
+Health,160,40,200
+Other,160,40,200
+Rust,160,40,200

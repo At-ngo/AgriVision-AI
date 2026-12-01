@@ -47,7 +47,7 @@ def parse_args():
     parser.add_argument(
         "--wandb_api_key",
         type=str,
-        default=os.environ.get("WANDB_API_KEY", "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"),
+        default=os.environ.get("WANDB_API_KEY"),
         help="Wandb API Key for login"
     )
     parser.add_argument(
