@@ -60,11 +60,54 @@ AgriVision-AI/
 
 - **AI Core mạnh mẽ:** Tích hợp các kiến trúc mạng nơ-ron tiên tiến (ConvNeXt, ResNet, EfficientNet) hỗ trợ cả dữ liệu ảnh quang học (RGB) lẫn đa phổ (Multimodal).
 - **Backend API chuẩn công nghiệp:** Xây dựng trên nền tảng FastAPI với tài liệu Swagger tự động, độ trễ thấp, dễ dàng mở rộng và tích hợp vào các hệ thống IoT/Smart Farming.
-- **Giao diện Web tương tác:** Cho phép người dùng tải ảnh lên, nhận kết quả chẩn đoán/phân loại theo thời gian thực kèm độ tin cậy (confidence score) và trực quan hóa phân tích.
+- **Giao diện Web tương tác:** Streamlit gọi FastAPI để phân loại, hiển thị xác suất, mô hình và độ trễ; hỗ trợ xem kênh phổ, lịch sử, xuất JSON/CSV và đọc báo cáo từ AI Core.
 
 ---
 
 ## ⚙️ Hướng dẫn Khởi chạy (Quick Start)
+
+Python 3.10–3.12. Từ thư mục gốc, tạo môi trường và chạy cả API lẫn UI:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe run.py
+```
+
+Mở **http://localhost:8501**; tài liệu API tại **http://localhost:8000/docs**. `Ctrl+C` dừng cả hai dịch vụ. Đổi cổng bằng `--api-port 8001 --ui-port 8502`. Launcher kiểm tra cổng, chờ API sẵn sàng rồi mới mở dịch vụ UI.
+
+Luồng hệ thống: `project3_model` huấn luyện, xuất checkpoint/báo cáo → `project1_api` nạp mô hình, kiểm tra dữ liệu, suy luận → `project2_ui` gửi tệp và trình bày kết quả. API dùng trực tiếp mã kiến trúc/đặc trưng trong AI Core, không sao chép một mô hình khác.
+
+Dữ liệu local đã chuyển sang bộ chia sẵn từ [Drive](https://drive.google.com/drive/folders/1a7OE_OZG2wfGU7VjhK_AMqB5bcw0ReDe), tại `project3_model/AI-for-Agriculture-2026/Data/seed42_val20`: **480 train, 120 validation có nhãn và 300 val không nhãn**. Dùng `validation/ground_truth.csv` để đối chiếu từng ảnh; manifest gốc và thông tin nguồn được giữ trong `project3_model/AI-for-Agriculture-2026/splits/seed42_val20/`. Pipeline dùng đúng split vật lý, không chia lại tập train.
+
+**Trạng thái checkpoint:** repository có `hybrid_ensemble_v6.joblib` chứa SVM và Logistic Regression, chưa có checkpoint SS-CFNet mà artifact tham chiếu. Mặc định hệ thống chạy **suy luận thật ở chế độ Spectral Ensemble (SVM + LR)** với RGB + MS + HS, trọng số 0.5/0.2 được chuẩn hóa lại. Đây chưa phải Hybrid v6 đầy đủ; metadata Accuracy 73.33% / Macro F1 72.71% chỉ thuộc Hybrid đầy đủ trên validation. Không gán các chỉ số đó cho chế độ Spectral Ensemble.
+
+Để bật Hybrid đầy đủ, đặt checkpoint SS-CFNet đã huấn luyện vào đường dẫn `dl_checkpoint` trong artifact hoặc cấu hình `DL_CHECKPOINT_PATH`. Để bật RGB riêng, cấu hình `RGB_MODEL_PATH` và `RGB_MODEL_NAME` đúng checkpoint. Sao chép `project1_api/.env.example` thành `project1_api/.env` nếu cần tùy chỉnh. Đường dẫn mặc định độc lập thư mục chạy; `.env` luôn đọc từ `project1_api`.
+
+UI đọc `/api/v1/health` để chỉ bật chế độ có checkpoint. Thiếu model trả `503`, dữ liệu sai trả `400/413`; không tự chuyển sang dự đoán giả lập. Muốn kiểm thử kết nối bằng dữ liệu giả, chạy `run.py --mock`; UI đánh dấu rõ kết quả và cho phép chọn bộ mẫu.
+
+| Đầu vào | Định dạng | Giới hạn mặc định |
+|---|---|---|
+| RGB | PNG/JPG/JPEG | 10 MB, 24 triệu pixel |
+| MS | NPY/TIF/TIFF | 5 kênh, 50 MB |
+| HS | NPY/TIF/TIFF | 125 kênh, 50 MB |
+
+Ba tệp đa phương thức cần cùng tên gốc. Phổ nhận CHW/HWC, giá trị hữu hạn, tối đa 128 MB sau giải mã; không tự bù nguồn thiếu. Quy trình huấn luyện dùng MS 64×64 và HS 32×32. Dùng dữ liệu cùng quy trình thu nhận với tập huấn luyện để đánh giá mô hình.
+
+Một số TIFF HS gốc có 126 kênh; hệ thống giữ 125 kênh đầu theo pipeline huấn luyện. Bốn mẫu validation có HS toàn số 0 cần checkpoint SS-CFNet để fallback; chế độ Spectral Ensemble riêng chưa phân tích được các mẫu đó.
+
+API cung cấp `/api/v1/experiments` và `/api/v1/experiments/artifact` để UI đọc báo cáo từ `project3_model/AI-for-Agriculture-2026/outputs`, giữ nguyên danh tính từng lần chạy. Cấu hình `REPORTS_DIR` để dùng thư mục thực nghiệm khác. Khi chưa có báo cáo, UI hiển thị trạng thái chờ, không thay bằng số liệu mẫu.
+
+Kiểm thử từ gốc:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -c project1_api/pytest.ini project1_api/tests
+.\.venv\Scripts\python.exe -m unittest discover -s project2_ui/tests -v
+```
+
+Kiểm thử tích hợp đi qua adapter UI → multipart API → checkpoint thật, bao gồm nhãn, xác suất, xuất kết quả, dữ liệu lỗi và báo cáo thực nghiệm. Hướng dẫn UI: [project2_ui/README.md](project2_ui/README.md); hợp đồng API: [project1_api/README.md](project1_api/README.md).
+
+### Chạy từng dịch vụ riêng
 
 ### 1. Khởi chạy Backend API (`project1_api`)
 ```bash
@@ -78,9 +121,11 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```bash
 cd project2_ui
 pip install -r requirements.txt
-streamlit run app.py
+python run.py
 ```
 *Giao diện Web:* Mở trình duyệt tại `http://localhost:8501`
+
+Khi UI chạy riêng, đặt `AGRIVISION_API_URL` nếu backend khác địa chỉ mặc định `http://127.0.0.1:8000/api/v1`.
 
 ---
 

@@ -1,0 +1,2 @@
+-r project1_api/requirements.txt
+-r project2_ui/requirements.txt

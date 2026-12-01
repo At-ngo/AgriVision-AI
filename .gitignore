@@ -93,6 +93,7 @@ htmlcov/
 
 # --- Streamlit Cache ---
 .streamlit/
+project2_ui/.preview/
 
 # --- IDEs & Code Editors ---
 .vscode/
