@@ -1,0 +1,88 @@
+{
+  "fonts": [
+    {
+      "file": "fonts/Newsreader[opsz,wght].ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/newsreader/Newsreader%5Bopsz%2Cwght%5D.ttf",
+      "sha256": "8a08d13f8a6c0d51be379a60af84f945f65369a67e509ee3c3bdcc421254d7c1"
+    },
+    {
+      "file": "fonts/BeVietnamPro-Regular.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-Regular.ttf",
+      "sha256": "cd1ef6e9d7db28ad5cdb88a65ccbe693870e60d340b791f349d248342b4fe4c3"
+    },
+    {
+      "file": "fonts/BeVietnamPro-Medium.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-Medium.ttf",
+      "sha256": "b60832bfa0fcd015158112c64d7e3fdad3b0c6287d1823f85a3103636e845268"
+    },
+    {
+      "file": "fonts/BeVietnamPro-SemiBold.ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/BeVietnamPro-SemiBold.ttf",
+      "sha256": "bd8e27eb02720b9d91e59e4f10a90878643219f25ce6a8d9a4f06a8a88d3bb71"
+    },
+    {
+      "file": "fonts/newsreader-OFL.txt",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/newsreader/OFL.txt",
+      "sha256": "fdfad38143ec470553cae82a1e45320bdd1b9ec70415d37bd0171051d8a4ded8"
+    },
+    {
+      "file": "fonts/bevietnampro-OFL.txt",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/bevietnampro/OFL.txt",
+      "sha256": "6b7f8f73609a25ea78c891e34cf37b06f8a676b7ea986e941e43b009110f2a85"
+    },
+    {
+      "file": "fonts/Fraunces[SOFT,WONK,opsz,wght].ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/fraunces/Fraunces%5BSOFT%2CWONK%2Copsz%2Cwght%5D.ttf",
+      "sha256": "177ff6c0f14e5550a3c624247cd1189611d4eb65d000b14944c63d967958abbb"
+    },
+    {
+      "file": "fonts/Fraunces-Italic[SOFT,WONK,opsz,wght].ttf",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/fraunces/Fraunces-Italic%5BSOFT%2CWONK%2Copsz%2Cwght%5D.ttf",
+      "sha256": "b24448c43702fac4ee856781d461a0dfba8d8e594b6e8e190234b75fed2c0e01"
+    },
+    {
+      "file": "fonts/fraunces-OFL.txt",
+      "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/fraunces/OFL.txt",
+      "sha256": "bdf4c22802eaf804f998195871c6b8938aac2ac14b2d78a8bd66a6f1eced833b"
+    }
+  ],
+  "photos": {
+    "health": {
+      "file": "samples/health.jpg",
+      "url": "https://raw.githubusercontent.com/spMohanty/PlantVillage-Dataset/master/raw/color/Corn_(maize)___healthy/00031d74-076e-4aef-b040-e068cd3576eb___R.S_HL%208315%20copy%202.jpg",
+      "sha256": "08fead265cb88ae4d4fb05bb9f8ebf4e56d1917b14a60843ed8db75f6344868f",
+      "category": "Corn_(maize)___healthy",
+      "original_name": "00031d74-076e-4aef-b040-e068cd3576eb___R.S_HL 8315 copy 2.jpg",
+      "git_blob_sha": "c974ac9765a68b29813e4a45bc455403df6c6989",
+      "license": "CC BY-SA 3.0",
+      "attribution": "PlantVillage — Mohanty, Hughes & Salathé",
+      "license_source": "https://huggingface.co/datasets/mohanty/PlantVillage",
+      "modified": false
+    },
+    "rust": {
+      "file": "samples/rust.jpg",
+      "url": "https://raw.githubusercontent.com/spMohanty/PlantVillage-Dataset/master/raw/color/Corn_(maize)___Common_rust_/RS_Rust%201563.JPG",
+      "sha256": "c2dca189b2b49c20c92dbf38bcbae8bb4527f1e67d233e5880eb729ae2735946",
+      "category": "Corn_(maize)___Common_rust_",
+      "original_name": "RS_Rust 1563.JPG",
+      "git_blob_sha": "43ca10ef5d6f6d49ab4ed3e9f2cc8735487c6e05",
+      "license": "CC BY-SA 3.0",
+      "attribution": "PlantVillage — Mohanty, Hughes & Salathé",
+      "license_source": "https://huggingface.co/datasets/mohanty/PlantVillage",
+      "modified": false
+    },
+    "other": {
+      "file": "samples/other.jpg",
+      "url": "https://raw.githubusercontent.com/spMohanty/PlantVillage-Dataset/master/raw/color/Corn_(maize)___Northern_Leaf_Blight/005318c8-a5fa-4420-843b-23bdda7322c2___RS_NLB%203853%20copy.jpg",
+      "sha256": "314ccd5ea9e83c1589f020ee1be6130bdf9a52b1f70a06250b0bcf79f2c22887",
+      "category": "Corn_(maize)___Northern_Leaf_Blight",
+      "original_name": "005318c8-a5fa-4420-843b-23bdda7322c2___RS_NLB 3853 copy.jpg",
+      "git_blob_sha": "b7aee417ab7d6c2c9dd8392a3fe2995a1eed2051",
+      "license": "CC BY-SA 3.0",
+      "attribution": "PlantVillage — Mohanty, Hughes & Salathé",
+      "license_source": "https://huggingface.co/datasets/mohanty/PlantVillage",
+      "modified": false
+    }
+  },
+  "notice": "External illustration photographs, not the project's training dataset. MS/HS demo arrays are synthetic and are not paired sensor measurements."
+}

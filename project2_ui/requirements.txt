@@ -1,0 +1,7 @@
+streamlit==1.52.1
+numpy>=2.2,<3
+pandas>=2.2,<3
+Pillow>=11.3,<13
+plotly>=6.5,<7
+tifffile>=2025.5.10,<2026
+httpx>=0.27,<1

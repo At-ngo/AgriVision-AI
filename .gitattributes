@@ -1,0 +1,2 @@
+# Preserve upstream font license bytes, including original whitespace.
+project2_ui/assets/fonts/*-OFL.txt -text -whitespace
