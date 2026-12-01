@@ -11,7 +11,7 @@ from typing import Dict, Optional, Tuple, Union
 import numpy as np
 import torch
 from torchvision import transforms
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.config import settings
 from app.schemas import (
@@ -143,6 +143,7 @@ def postprocess_output(
     logits_or_probs: Union[torch.Tensor, np.ndarray, list],
     inference_time_ms: float = 0.0,
     is_probabilities: bool = False,
+    class_names=None,
 ) -> PredictionData:
     """
     Hậu xử lý đầu ra thô (raw logits hoặc probabilities) của mô hình học sâu.
@@ -186,12 +187,17 @@ def postprocess_output(
 
     # Lấy class có xác suất lớn nhất
     top_idx = int(np.argmax(probs))
-    top_label = IDX_TO_CLASS.get(top_idx, PlantClass.OTHER.value)
+    names = class_names or list(IDX_TO_CLASS.values())
+    if len(names) != 3 or set(names) != set(IDX_TO_CLASS.values()):
+        raise ValueError("Invalid class mapping")
+    if not np.isfinite(probs).all() or (probs < 0).any() or not np.isclose(sum(probs), 1, atol=1e-3):
+        raise ValueError("Invalid model probabilities")
+    top_label = names[top_idx]
     confidence = float(np.clip(probs[top_idx], 0.0, 1.0))
 
     # Xây dựng dictionary xác suất cho cả 3 lớp (làm tròn 4 chữ số thập phân)
     probabilities_dict: Dict[str, float] = {
-        IDX_TO_CLASS[i]: round(float(probs[i]), 4)
+        names[i]: round(float(probs[i]), 4)
         for i in range(3)
     }
 

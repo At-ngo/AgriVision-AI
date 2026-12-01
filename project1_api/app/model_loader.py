@@ -1,96 +1,39 @@
-"""
-AgriVision-AI Model Loader & Life-cycle Manager.
-Quản lý nạp mô hình học sâu theo mẫu thiết kế Singleton và tối ưu hóa bộ nhớ GPU/RAM.
-Tuân thủ Task 4.1 theo tài liệu project1_api/PLAN.md.
-"""
+"""Model lifecycle and dispatch to project3_model's serving code."""
 
 import logging
-import os
-import sys
-import time
 from pathlib import Path
-from typing import Any, Dict, Optional, Union
+import time
 
 import torch
-import torch.nn as nn
-from torchvision import models
 
-from app.config import settings
+from app import model_bridge
+from app.config import API_ROOT, MODEL_ROOT, settings
 from app.predict import mock_predict, postprocess_output
-from app.schemas import PredictionData
+from src.inference import build_rgb_model, load_predictor
 
-# Thiết lập Logger chuyên dụng cho Model Engine
-logger = logging.getLogger("agrivision.model_loader")
-logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 
-def build_rgb_architecture(
-    model_name: str = "resnet18",
-    num_classes: int = 3,
-    dropout: float = 0.3,
-) -> nn.Module:
-    """
-    Khởi tạo kiến trúc mạng nơ-ron RGB tương thích chuẩn với project3_model của Phát.
-    Hỗ trợ: resnet18, resnet34, resnet50, efficientnet_b0.
-    """
-    name = model_name.lower().replace("-", "").replace("_", "")
+def build_rgb_architecture(model_name="resnet18", num_classes=3, dropout=0.3):
+    if num_classes != 3:
+        raise ValueError("This project serves exactly three classes")
+    return build_rgb_model(model_name, dropout=dropout)
 
-    if "resnet18" in name:
-        net = models.resnet18(weights=None)
-        in_features = net.fc.in_features
-        net.fc = nn.Sequential(
-            nn.Dropout(dropout),
-            nn.Linear(in_features, num_classes),
-        )
-        return net
-    elif "resnet34" in name:
-        net = models.resnet34(weights=None)
-        in_features = net.fc.in_features
-        net.fc = nn.Sequential(
-            nn.Dropout(dropout),
-            nn.Linear(in_features, num_classes),
-        )
-        return net
-    elif "resnet50" in name:
-        net = models.resnet50(weights=None)
-        in_features = net.fc.in_features
-        net.fc = nn.Sequential(
-            nn.Dropout(dropout),
-            nn.Linear(in_features, num_classes),
-        )
-        return net
-    elif "efficientnet" in name:
-        net = models.efficientnet_b0(weights=None)
-        in_features = net.classifier[1].in_features
-        net.classifier = nn.Sequential(
-            nn.Dropout(dropout),
-            nn.Linear(in_features, num_classes),
-        )
-        return net
-    else:
-        # Mặc định an toàn fallback về ResNet-18
-        logger.warning(f"Kiến trúc '{model_name}' chưa đăng ký rõ, fallback về ResNet-18 chuẩn.")
-        net = models.resnet18(weights=None)
-        in_features = net.fc.in_features
-        net.fc = nn.Sequential(
-            nn.Dropout(dropout),
-            nn.Linear(in_features, num_classes),
-        )
-        return net
+
+def resolve_checkpoint(path):
+    path = Path(path)
+    if path.is_absolute():
+        return path
+    for candidate in (API_ROOT / path, MODEL_ROOT / path, API_ROOT.parent / path):
+        if candidate.is_file():
+            return candidate
+    return API_ROOT / path
 
 
 class ModelManager:
-    """
-    Singleton Class quản lý vòng đời của mô hình AI.
-    - Nạp model một lần duy nhất lúc khởi động server (startup lifespan).
-    - Tự động nhận diện phần cứng GPU (CUDA) và CPU.
-    - Fallback thông minh sang Mock Mode nếu chưa có file checkpoint weights.
-    - Giải phóng bộ nhớ GPU khi tắt server.
-    """
+    _instance = None
 
-    _instance: Optional["ModelManager"] = None
-
-    def __new__(cls, *args, **kwargs):
+    def __new__(cls):
         if cls._instance is None:
             cls._instance = super().__new__(cls)
             cls._instance._initialized = False
@@ -99,181 +42,95 @@ class ModelManager:
     def __init__(self):
         if self._initialized:
             return
-
         self._initialized = True
-        self.model: Optional[nn.Module] = None
-        self.is_loaded: bool = False
-        self.mock_mode: bool = settings.MOCK_MODE
-        self.model_name: str = settings.MODEL_NAME
-        self.weights_path: str = settings.MODEL_PATH
+        self.weights_path = settings.MODEL_PATH
+        self.model_name = settings.MODEL_NAME
+        self.device_name = settings.get_resolved_device()
+        self.device = torch.device(self.device_name)
+        self.model = None
+        self.engines = {}
+        self.is_loaded = False
+        self.mock_mode = settings.MOCK_MODE
+        self.warnings = []
 
-        # Thiết lập thiết bị tính toán (CUDA nếu có, ngược lại CPU)
-        resolved_device_str = settings.get_resolved_device()
-        self.device: torch.device = torch.device(resolved_device_str)
-        self.device_name: str = resolved_device_str
-
-        logger.info(
-            f"[ModelManager] Khởi tạo Engine: Thiết bị={self.device_name.upper()}, "
-            f"Mock Mode mặc định={self.mock_mode}, Model={self.model_name}"
-        )
-
-    def load_model(self, force_reload: bool = False) -> bool:
-        """
-        Nạp mô hình học sâu vào bộ nhớ.
-
-        Nếu cờ MOCK_MODE=True hoặc không tìm thấy file checkpoint:
-        Tự động kích hoạt chế độ Mock Mode mà KHÔNG làm sập server.
-
-        Returns:
-            bool: True nếu nạp được model thật, False nếu chạy ở Mock Mode.
-        """
+    def load_model(self, force_reload=False):
         if self.is_loaded and not force_reload:
-            logger.info("[ModelManager] Model đã được nạp sẵn trong bộ nhớ.")
             return True
-
-        # Nếu cấu hình chỉ định rõ chạy Mock Mode từ trước
-        if settings.MOCK_MODE:
-            logger.info("[ModelManager] Hệ thống được cấu hình chạy ở chế độ MOCK_MODE=True.")
-            self.mock_mode = True
-            self.is_loaded = False
+        self.unload_model()
+        self.warnings = []
+        self.mock_mode = settings.MOCK_MODE
+        if self.mock_mode:
+            self.model_name = "API Mock · kiểm thử kết nối"
             return False
+        candidates = [(self.weights_path, settings.MODEL_NAME)]
+        if settings.RGB_MODEL_PATH:
+            candidates.append((settings.RGB_MODEL_PATH, settings.RGB_MODEL_NAME))
+        for path, name in candidates:
+            try:
+                engine = load_predictor(resolve_checkpoint(path), MODEL_ROOT, name,
+                                        self.device_name, settings.INPUT_IMAGE_SIZE,
+                                        settings.DL_CHECKPOINT_PATH or None)
+                for mode in engine.modes:
+                    self.engines[mode] = engine
+                self.warnings.extend(engine.warnings)
+            except Exception as exc:
+                logger.exception("Cannot load checkpoint %s", path)
+                self.warnings.append(f"Không nạp được {Path(path).name}: {exc}")
+        self.is_loaded = bool(self.engines)
+        self.model = next(iter(self.engines.values()), None)
+        self.model_name = self.model.name if self.model else "Chưa có mô hình khả dụng"
+        return self.is_loaded
 
-        # Kiểm tra sự tồn tại của file weights checkpoint
-        model_file = Path(self.weights_path)
-        if not model_file.is_absolute():
-            # Thử tìm tương đối từ project1_api hoặc gốc workspace
-            candidates = [
-                model_file,
-                Path("project1_api") / model_file,
-                Path(__file__).parent.parent / model_file,
-                Path(__file__).parent.parent.parent / "project3_model" / "AI-for-Agriculture-2026" / "checkpoints" / model_file.name,
-            ]
-            found_path = None
-            for p in candidates:
-                if p.exists() and p.is_file():
-                    found_path = p
-                    break
-            model_file = found_path if found_path else model_file
+    @property
+    def supported_modes(self):
+        return [mode for mode in ("rgb", "multimodal") if self.mock_mode or mode in self.engines]
 
-        if not model_file or not Path(model_file).exists():
-            logger.warning(
-                f"[ModelManager] ⚠️ KHÔNG TÌM THẤY file weights tại '{self.weights_path}'. "
-                "Cơ chế Fallback thông minh: Tự động kích hoạt MOCK_MODE để máy chủ tiếp tục phục vụ giao diện."
-            )
-            self.mock_mode = True
-            self.is_loaded = False
-            return False
+    def predict_files(self, rgb, mode="rgb", ms=None, hs=None):
+        if mode not in self.supported_modes:
+            raise ValueError(f"Máy chủ chưa có checkpoint hỗ trợ chế độ {mode}.")
+        if self.mock_mode:
+            result = mock_predict()
+            result.mock_mode = True
+            result.model_name = "API Mock · kiểm thử kết nối"
+        else:
+            engine = self.engines[mode]
+            start = time.perf_counter()
+            probabilities = engine.predict_proba(rgb, ms, hs)
+            result = postprocess_output(probabilities, (time.perf_counter() - start) * 1000,
+                                        is_probabilities=True, class_names=engine.classes)
+            result.model_name = engine.name
+            result.warnings = list(engine.warnings)
+        result.mode = mode
+        return result
 
-        # Tiến hành nạp mô hình từ checkpoint
-        try:
-            logger.info(f"[ModelManager] Đang nạp trọng số từ checkpoint: {model_file} lên {self.device_name}...")
-            
-            # 1. Hỗ trợ TorchScript (.pt)
-            if str(model_file).endswith(".pt") and not str(model_file).endswith(".pth"):
-                self.model = torch.jit.load(str(model_file), map_location=self.device)
-                self.model.eval()
-                self.is_loaded = True
-                self.mock_mode = False
-                logger.info("[ModelManager] Nạp thành công mô hình TorchScript độc lập.")
-                return True
-
-            # 2. Hỗ trợ Checkpoint PyTorch (.pth)
-            checkpoint = torch.load(str(model_file), map_location=self.device, weights_only=False)
-
-            # Khởi tạo khung kiến trúc
-            model_instance = build_rgb_architecture(
-                model_name=self.model_name,
-                num_classes=settings.NUM_CLASSES,
-            )
-
-            # Trích xuất state_dict nếu bị gói trong dict
-            if isinstance(checkpoint, dict):
-                if "model_state_dict" in checkpoint:
-                    state_dict = checkpoint["model_state_dict"]
-                elif "state_dict" in checkpoint:
-                    state_dict = checkpoint["state_dict"]
-                elif "model" in checkpoint:
-                    state_dict = checkpoint["model"]
-                else:
-                    state_dict = checkpoint
-            else:
-                state_dict = checkpoint
-
-            # Chuẩn hóa tiền tố keys (nếu train bằng DataParallel hoặc wrapper)
-            cleaned_state_dict = {}
-            for k, v in state_dict.items():
-                new_key = k
-                if new_key.startswith("module."):
-                    new_key = new_key[7:]
-                cleaned_state_dict[new_key] = v
-
-            model_instance.load_state_dict(cleaned_state_dict, strict=False)
-            model_instance.to(self.device)
-            model_instance.eval()
-
-            self.model = model_instance
-            self.is_loaded = True
-            self.mock_mode = False
-            logger.info(f"[ModelManager] ✅ Nạp mô hình PyTorch thành công ({self.model_name}) lên {self.device_name}.")
-            return True
-
-        except Exception as e:
-            logger.error(
-                f"[ModelManager] ❌ Lỗi xảy ra khi nạp file checkpoint: {str(e)}. "
-                "Tự động kích hoạt Mock Mode để bảo vệ tính liên tục của server."
-            )
-            self.mock_mode = True
-            self.is_loaded = False
-            self.model = None
-            return False
-
-    def predict(self, image_tensor: torch.Tensor) -> PredictionData:
-        """
-        Thực hiện suy luận phân loại bệnh từ Tensor ảnh đầu vào.
-
-        Nếu đang ở Mock Mode hoặc model chưa nạp:
-            Gọi hàm mock_predict() sinh dữ liệu hợp lệ.
-        Nếu model thật đã nạp:
-            Chạy mô hình với torch.inference_mode(), đo độ trễ và trả về PredictionData.
-        """
-        if self.mock_mode or not self.is_loaded or self.model is None:
+    def predict(self, image_tensor):
+        """Compatibility for callers holding normalized RGB tensors."""
+        if self.mock_mode:
             return mock_predict()
-
-        start_time = time.perf_counter()
-
+        engine = self.engines.get("rgb")
+        if engine is None:
+            raise ValueError("RGB model unavailable")
+        start = time.perf_counter()
         with torch.inference_mode():
-            input_tensor = image_tensor.to(self.device)
-            raw_logits = self.model(input_tensor)
+            logits = engine.model(image_tensor.to(self.device))
+        result = postprocess_output(logits, (time.perf_counter() - start) * 1000,
+                                    class_names=engine.classes)
+        result.model_name = engine.name
+        return result
 
-        inference_time_ms = (time.perf_counter() - start_time) * 1000.0
-
-        return postprocess_output(
-            logits_or_probs=raw_logits,
-            inference_time_ms=inference_time_ms,
-            is_probabilities=False,
-        )
-
-    def unload_model(self) -> None:
-        """Giải phóng mô hình khỏi bộ nhớ GPU/RAM khi tắt server."""
-        if self.model is not None:
-            del self.model
-            self.model = None
+    def unload_model(self):
+        self.model = None
+        self.engines = {}
         self.is_loaded = False
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
-        logger.info("[ModelManager] Đã giải phóng tài nguyên mô hình và GPU cache.")
 
-    def get_status_info(self) -> Dict[str, Any]:
-        """Trả về dictionary thông tin hiện trạng mô hình để phục vụ endpoint /health."""
-        return {
-            "model_loaded": self.is_loaded,
-            "device": self.device_name,
-            "mock_mode": self.mock_mode,
-            "active_model": self.model_name,
-        }
+    def get_status_info(self):
+        return dict(model_loaded=self.is_loaded, mock_mode=self.mock_mode,
+                    active_model=self.model_name, device=self.device_name,
+                    supported_modes=self.supported_modes, warnings=self.warnings,
+                    model_kind="mock" if self.mock_mode else ("real" if self.is_loaded else "unavailable"))
 
 
-# Getter Singleton toàn cục
-def get_model_manager() -> ModelManager:
-    """Singleton getter trả về đối tượng ModelManager duy nhất."""
+def get_model_manager():
     return ModelManager()

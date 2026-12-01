@@ -49,22 +49,21 @@ def test_build_rgb_architecture_efficientnet():
     assert out.shape == (1, 3)
 
 
-def test_fallback_to_mock_mode_when_file_not_found(monkeypatch):
-    """Khi file weights không tồn tại, tự động chuyển về Mock Mode không sập server."""
+def test_missing_checkpoint_does_not_silently_generate_mock_results(monkeypatch):
+    """A missing real model is unavailable, never an implicit mock prediction."""
     manager = get_model_manager()
     manager.weights_path = "non_existent_folder/non_existent_weights.pth"
     monkeypatch.setattr(settings, "MOCK_MODE", False)
 
     loaded = manager.load_model(force_reload=True)
     assert loaded is False
-    assert manager.mock_mode is True
+    assert manager.mock_mode is False
     assert manager.is_loaded is False
 
     # Suy luận vẫn hoạt động bình thường qua Mock Predict
     dummy_tensor = torch.randn(1, 3, 224, 224)
-    pred = manager.predict(dummy_tensor)
-    assert isinstance(pred, PredictionData)
-    assert pred.prediction in ["Health", "Rust", "Other"]
+    with pytest.raises(ValueError, match="RGB model unavailable"):
+        manager.predict(dummy_tensor)
 
 
 def test_load_real_checkpoint_and_inference(tmp_path, monkeypatch):

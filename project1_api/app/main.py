@@ -5,9 +5,12 @@ Tuân thủ Task 5.1, 5.2, 5.3 theo tài liệu project1_api/PLAN.md và docs/sy
 """
 
 import logging
-import time
 from contextlib import asynccontextmanager
-from typing import Any, Dict
+from typing import Optional
+from pathlib import Path
+
+from fastapi.concurrency import run_in_threadpool
+from app.uploads import read_upload, decode_rgb, decode_spectral
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, status
 from fastapi.exceptions import RequestValidationError
@@ -16,18 +19,12 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.config import settings
 from app.model_loader import get_model_manager
-from app.predict import (
-    ImageValidationError,
-    mock_predict,
-    preprocess_image,
-    validate_image,
-)
+from app.predict import ImageValidationError
 from app.schemas import (
     ClassInfoResponse,
     DEFAULT_CLASSES_INFO,
     ErrorDetail,
     HealthResponse,
-    PredictionData,
     PredictResponse,
 )
 
@@ -206,11 +203,11 @@ async def health_check():
     status_info = manager.get_status_info()
 
     return HealthResponse(
-        status="healthy",
-        model_loaded=status_info["model_loaded"],
-        device=status_info["device"],
-        mock_mode=status_info["mock_mode"],
-        active_model=status_info["active_model"],
+        status="healthy" if status_info["supported_modes"] else "degraded",
+        **status_info,
+        class_names=list(manager.model.classes) if manager.model else list(settings.CLASS_NAMES),
+        max_image_size_mb=settings.MAX_IMAGE_SIZE_MB,
+        max_spectral_size_mb=settings.MAX_SPECTRAL_SIZE_MB,
         version=settings.APP_VERSION,
     )
 
@@ -234,77 +231,39 @@ async def get_classes():
     f"{settings.API_V1_PREFIX}/predict",
     response_model=PredictResponse,
     tags=["Diagnosis & Inference"],
-    summary="Chẩn đoán bệnh lá cây từ ảnh",
-    description="Tiếp nhận tệp ảnh lá cây (JPG, PNG) qua multipart/form-data, đưa qua pipeline tiền xử lý, suy luận và trả về kết quả chẩn đoán.",
-    responses={
-        200: {"description": "Chẩn đoán thành công."},
-        400: {"description": "Định dạng tệp không hợp lệ hoặc dữ liệu bị hỏng."},
-        413: {"description": "Dung lượng tệp vượt quá giới hạn 10MB."},
-    },
+    summary="Phân loại RGB hoặc RGB + MS + HS",
 )
 async def predict_disease(
-    file: UploadFile = File(
-        ...,
-        description="Tệp ảnh chụp lá cây (định dạng JPG, JPEG hoặc PNG, tối đa 10MB).",
-    )
+    file: UploadFile = File(..., description="Ảnh RGB PNG/JPEG, tối đa 10 MB"),
+    ms: Optional[UploadFile] = File(None, description="MS: NPY/TIFF, 5 kênh"),
+    hs: Optional[UploadFile] = File(None, description="HS: NPY/TIFF, 125 kênh"),
 ):
-    """Endpoint POST /api/v1/predict thực hiện chẩn đoán bệnh lá cây."""
-    # 1. Kiểm tra phần mở rộng tên tệp cơ bản
-    filename = file.filename or ""
-    ext = f".{filename.split('.')[-1].lower()}" if "." in filename else ""
-    if ext and ext not in settings.ALLOWED_IMAGE_EXTENSIONS:
-        raise ImageValidationError(
-            message="Chỉ chấp nhận định dạng ảnh JPG, JPEG hoặc PNG.",
-            code="INVALID_IMAGE_FORMAT",
-        )
-
-    # 2. Đọc toàn bộ bytes của tệp tải lên
-    try:
-        file_bytes = await file.read()
-    except Exception as e:
-        raise ImageValidationError(
-            message="Không thể đọc nội dung tệp tin đã tải lên.",
-            code="READ_FILE_ERROR",
-        ) from e
-
-    # 3. Xác thực Magic Bytes và tính hợp lệ của ảnh
-    validate_image(file_bytes)
-
-    # 4. Tiếp nhận Manager quản lý mô hình
+    mode = "multimodal" if ms is not None or hs is not None else "rgb"
+    if mode == "multimodal" and (ms is None or hs is None):
+        raise ImageValidationError("Chế độ kết hợp cần đủ RGB, MS và HS.", "INCOMPLETE_BUNDLE")
+    rgb_data = await read_upload(file, settings.MAX_IMAGE_SIZE_MB)
+    rgb = await run_in_threadpool(decode_rgb, rgb_data, file.filename or "")
+    ms_array, hs_array = None, None
+    if mode == "multimodal":
+        stems = {Path(upload.filename or "").stem.casefold() for upload in (file, ms, hs)}
+        if len(stems) != 1:
+            raise ImageValidationError("Ba tệp cần cùng tên gốc.", "MISMATCHED_BUNDLE")
+        ms_data = await read_upload(ms, settings.MAX_SPECTRAL_SIZE_MB)
+        hs_data = await read_upload(hs, settings.MAX_SPECTRAL_SIZE_MB)
+        ms_array = await run_in_threadpool(decode_spectral, ms_data, ms.filename or "", 5)
+        hs_array = await run_in_threadpool(decode_spectral, hs_data, hs.filename or "", 125)
     manager = get_model_manager()
-
-    # 5. Nếu đang ở Mock Mode hoặc chưa có model thật:
-    if manager.mock_mode or not manager.is_loaded:
-        prediction_result = mock_predict()
-        return PredictResponse(
-            success=True,
-            data=prediction_result,
-            error=None,
-        )
-
-    # 6. Pipeline suy luận thực tế (Preprocessing -> Inference -> Postprocessing)
+    if mode not in manager.supported_modes:
+        return JSONResponse(status_code=503, content=PredictResponse(
+            success=False, error=ErrorDetail(code="MODEL_UNAVAILABLE",
+                message=f"Chưa có checkpoint hỗ trợ {mode}. Kiểm tra trạng thái mô hình trên giao diện.")
+        ).model_dump())
     try:
-        # Tiền xử lý thành Tensor (1, 3, 224, 224)
-        image_tensor = preprocess_image(file_bytes)
+        result = await run_in_threadpool(manager.predict_files, rgb, mode, ms_array, hs_array)
+        return PredictResponse(success=True, data=result)
+    except ValueError as exc:
+        raise ImageValidationError(str(exc), "INVALID_MODEL_INPUT") from exc
 
-        # Chạy suy luận qua ModelManager
-        prediction_result = manager.predict(image_tensor)
 
-        return PredictResponse(
-            success=True,
-            data=prediction_result,
-            error=None,
-        )
-    except Exception as e:
-        logger.error(f"Lỗi xảy ra trong quá trình xử lý suy luận: {str(e)}", exc_info=True)
-        return JSONResponse(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content=PredictResponse(
-                success=False,
-                data=None,
-                error=ErrorDetail(
-                    code="INFERENCE_PIPELINE_ERROR",
-                    message="Lỗi tính toán trong quá trình xử lý mô hình học sâu.",
-                ),
-            ).model_dump(),
-        )
+from app.reports import router as reports_router
+app.include_router(reports_router, prefix=settings.API_V1_PREFIX)

@@ -20,6 +20,10 @@ pillow>=10.2.0
 torch>=2.0.0
 torchvision>=0.15.0
 numpy>=1.24.0
+joblib>=1.4,<2
+# Version used by the tracked hybrid_ensemble_v6.joblib artifact.
+scikit-learn==1.6.1
+tifffile>=2025.5.10,<2026
 
 # Testing & Async HTTP Client
 httpx>=0.27.0

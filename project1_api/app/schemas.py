@@ -28,6 +28,13 @@ class SeverityLevel(str, Enum):
 # ==============================================================================
 
 class HealthResponse(BaseModel):
+    """Server readiness and capabilities used by the frontend."""
+    supported_modes: List[str] = Field(default_factory=list)
+    class_names: List[str] = Field(default_factory=lambda: ["Health", "Other", "Rust"])
+    max_image_size_mb: int = 10
+    max_spectral_size_mb: int = 50
+    warnings: List[str] = Field(default_factory=list)
+    model_kind: str = "unavailable"
     """Schema phản hồi trạng thái hoạt động của hệ thống API."""
     status: str = Field(
         default="healthy",
@@ -166,6 +173,11 @@ class DiagnosisDetail(BaseModel):
 
 
 class PredictionData(BaseModel):
+    """A prediction with the serving model and its explicit simulation flag."""
+    model_name: str = ""
+    mock_mode: bool = False
+    mode: str = "rgb"
+    warnings: List[str] = Field(default_factory=list)
     """Cấu trúc dữ liệu chi tiết của kết quả chẩn đoán."""
     prediction: str = Field(
         ...,

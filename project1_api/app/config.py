@@ -4,17 +4,16 @@ Quản lý cấu hình tập trung bằng Pydantic BaseSettings theo chuẩn Pyd
 """
 
 from functools import lru_cache
+from pathlib import Path
 from typing import List
 import os
 
-try:
-    from pydantic_settings import BaseSettings, SettingsConfigDict
-except ImportError:
-    # Fallback dự phòng nếu chưa cài đặt pydantic-settings
-    from pydantic import BaseSettings  # type: ignore
-    SettingsConfigDict = None  # type: ignore
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from pydantic import Field
+
+API_ROOT = Path(__file__).resolve().parents[1]
+MODEL_ROOT = API_ROOT.parent / "project3_model" / "AI-for-Agriculture-2026"
 
 
 class Settings(BaseSettings):
@@ -23,7 +22,7 @@ class Settings(BaseSettings):
     # Server Network Settings
     HOST: str = Field(default="0.0.0.0", description="IP Host lắng nghe của server")
     PORT: int = Field(default=8000, description="Cổng lắng nghe của server")
-    DEBUG: bool = Field(default=False, description="Chế độ debug")
+    DEBUG: bool = Field(default=False, validation_alias="AGRIVISION_DEBUG", description="Chế độ debug")
 
     # API Metadata
     APP_NAME: str = Field(default="AgriVision-AI API", description="Tên ứng dụng")
@@ -32,13 +31,13 @@ class Settings(BaseSettings):
 
     # CORS Configurations
     CORS_ORIGINS: List[str] = Field(
-        default=["http://localhost:8501", "http://127.0.0.1:8501", "*"],
+        default=["http://localhost:8501", "http://127.0.0.1:8501"],
         description="Danh sách các domain được phép gọi API (CORS)",
     )
 
     # Model & Inference Settings
     MOCK_MODE: bool = Field(
-        default=True,
+        default=False,
         description="Chế độ giả lập suy luận (hữu ích khi chưa có weights model thực tế)",
     )
     DEVICE: str = Field(
@@ -46,11 +45,11 @@ class Settings(BaseSettings):
         description="Thiết bị tính toán cho suy luận: 'auto', 'cuda', hoặc 'cpu'",
     )
     MODEL_PATH: str = Field(
-        default="models/best_model.pth",
+        default=str(MODEL_ROOT / "checkpoints" / "hybrid_ensemble_v6.joblib"),
         description="Đường dẫn đến file weights checkpoint của mô hình",
     )
     MODEL_NAME: str = Field(
-        default="ConvNeXt-Tiny",
+        default="resnet18",
         description="Tên kiến trúc mô hình AI đang phục vụ",
     )
     NUM_CLASSES: int = Field(
@@ -58,7 +57,7 @@ class Settings(BaseSettings):
         description="Số lượng lớp bài toán phân loại bệnh",
     )
     CLASS_NAMES: List[str] = Field(
-        default=["Health", "Rust", "Other"],
+        default=["Health", "Other", "Rust"],
         description="Danh sách nhãn lớp theo thứ tự index đầu ra",
     )
 
@@ -76,19 +75,20 @@ class Settings(BaseSettings):
         description="Kích thước ảnh vuông đầu vào cho mô hình (pixel)",
     )
 
-    if SettingsConfigDict is not None:
-        model_config = SettingsConfigDict(
-            env_file=".env",
-            env_file_encoding="utf-8",
-            case_sensitive=False,
-            extra="ignore",
-        )
-    else:
-        class Config:
-            env_file = ".env"
-            env_file_encoding = "utf-8"
-            case_sensitive = False
-            extra = "ignore"
+    RGB_MODEL_PATH: str = ""
+    RGB_MODEL_NAME: str = "resnet18_rgb"
+    DL_CHECKPOINT_PATH: str = ""
+    REPORTS_DIR: str = str(MODEL_ROOT / "outputs")
+    MAX_SPECTRAL_SIZE_MB: int = Field(default=50, ge=1, le=128)
+    MAX_ARRAY_BYTES: int = 128 * 1024 * 1024
+    MAX_RGB_PIXELS: int = 24_000_000
+
+    model_config = SettingsConfigDict(
+        env_file=str(API_ROOT / ".env"),
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
 
     def get_resolved_device(self) -> str:
         """

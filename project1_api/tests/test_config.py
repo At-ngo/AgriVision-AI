@@ -9,12 +9,12 @@ def test_default_settings():
     config = Settings()
     assert config.HOST == "0.0.0.0"
     assert config.PORT == 8000
-    assert config.MOCK_MODE is True
+    assert config.MOCK_MODE is False
     assert config.DEVICE == "auto"
-    assert config.MODEL_PATH == "models/best_model.pth"
+    assert config.MODEL_PATH.endswith("hybrid_ensemble_v6.joblib")
     assert "http://localhost:8501" in config.CORS_ORIGINS
     assert config.NUM_CLASSES == 3
-    assert config.CLASS_NAMES == ["Health", "Rust", "Other"]
+    assert config.CLASS_NAMES == ["Health", "Other", "Rust"]
 
 
 def test_custom_env_override(monkeypatch):
