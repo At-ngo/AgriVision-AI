@@ -138,6 +138,7 @@ def render():
 
         # Reserve this slot before upload/preview so the action remains near the controls.
         action_area = st.container(key="analysis_action")
+        upload_states = {}
         if source == "Tải tệp của bạn":
             modalities = ["RGB", "MS", "HS"]
             st.caption("Chọn đủ ba tệp cùng tên gốc vào đúng ô RGB, MS và HS.")
@@ -161,9 +162,12 @@ def render():
                         if len(file.data) > limit_mb * 1024 * 1024:
                             raise InputError(f"Tệp vượt giới hạn API {limit_mb} MB.")
                         files.append(decode(file))
+                        upload_states[modality] = "ready"
                     except InputError as exc:
+                        upload_states[modality] = "error"
                         errors.append(f"{modality}: {exc}")
                 else:
+                    upload_states[modality] = "missing"
                     digest.update(f"missing:{modality}".encode())
             if len(files) == len(modalities) and not errors:
                 try:
@@ -182,9 +186,30 @@ def render():
         for message in errors:
             st.error(message, icon=":material/error_outline:")
         with action_area:
-            label = ("Phân tích mẫu" if source == "Mẫu minh họa" else "Phân tích ảnh") if bundle is not None else "Tải dữ liệu để bắt đầu"
+            if source == "Tải tệp của bạn":
+                steps_html = "".join(
+                    f'<span class="upload-step upload-step-{upload_states.get(m, "missing")}">'
+                    f'<span class="upload-step-dot" aria-hidden="true">'
+                    f'{"✓" if upload_states.get(m) == "ready" else ("!" if upload_states.get(m) == "error" else "○")}</span>'
+                    f'{m}</span>'
+                    for m in ("RGB", "MS", "HS")
+                )
+                st.html(f'<div class="upload-checklist" aria-label="Tiến độ tải tệp đầu vào">{steps_html}</div>')
             if not supported:
                 label = "Chờ máy chủ sẵn sàng"
+            elif bundle is not None:
+                label = "Phân tích mẫu" if source == "Mẫu minh họa" else "Phân tích ảnh"
+            elif source == "Tải tệp của bạn":
+                ready_count = sum(state == "ready" for state in upload_states.values())
+                missing = [m for m in ("RGB", "MS", "HS") if upload_states.get(m) != "ready"]
+                if ready_count == 0 and not errors:
+                    label = "Tải dữ liệu để bắt đầu"
+                elif missing:
+                    label = f"Còn thiếu {', '.join(missing)} ({ready_count}/3)"
+                else:
+                    label = "Kiểm tra lại dữ liệu đầu vào"
+            else:
+                label = "Tải dữ liệu để bắt đầu"
             st.button("Đang phân tích…" if pending else label, icon=":material/arrow_forward:",
                       type="primary", width="stretch", disabled=pending or bundle is None or not supported,
                       key="analyze_button", on_click=queue_analysis)

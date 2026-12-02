@@ -70,7 +70,6 @@ def backend_status(url):
 def sidebar(pages, active_page):
     with st.sidebar:
         st.markdown(f'<div class="brand"><span class="brand-icon">{LEAF}</span><div>AgriVision<span>Nông nghiệp thông minh</span></div></div>', unsafe_allow_html=True)
-        # st.markdown('<div class="nav-eyebrow">KHÔNG GIAN LÀM VIỆC</div>', unsafe_allow_html=True)
         for index, page in enumerate(pages):
             key = "nav_active" if page.url_path == active_page.url_path else f"nav_{index}"
             with st.container(key=key):
@@ -108,8 +107,8 @@ def page_header(section, title, subtitle):
                 points.append(f"{x:.1f},{y:.1f}")
             curves.append(f'<polyline class="spectral-curve" points="{" ".join(points)}" opacity="{opacity}" pathLength="1"/>')
         grid = ''.join(f'<path d="M20 {y}H418"/>' for y in (40, 80, 120, 160))
-        svg_style = ".spectral-grid{stroke:#95a184;stroke-opacity:.13;stroke-width:1}text{font:8px sans-serif;fill:#a2ad98}.spectral-curve{stroke-dasharray:1;animation:draw 1.3s cubic-bezier(.2,.7,.2,1) both}@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@media(prefers-reduced-motion:reduce){.spectral-curve{animation:none}}"
-        spectrum_svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 205" fill="none"><style>{svg_style}</style><defs><linearGradient id="spectral-fade"><stop stop-color="#cfad73" stop-opacity=".15"/><stop offset=".45" stop-color="#cfad73"/><stop offset="1" stop-color="#cfad73" stop-opacity=".25"/></linearGradient></defs><g class="spectral-grid">{grid}<path d="M20 25V176H418"/></g><g stroke="url(#spectral-fade)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">{"".join(curves)}</g><text x="20" y="197">01</text><text x="208" y="197">KÊNH PHỔ</text><text x="398" y="197">125</text></svg>'
+        svg_style = ".spectral-grid{stroke:#95a184;stroke-opacity:.13;stroke-width:1}text{font:9px sans-serif;fill:#a2ad98}.spectral-curve{stroke-dasharray:1;animation:draw 1.3s cubic-bezier(.2,.7,.2,1) both}@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@media(prefers-reduced-motion:reduce){.spectral-curve{animation:none}}"
+        spectrum_svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 202" fill="none"><style>{svg_style}</style><defs><linearGradient id="spectral-fade"><stop stop-color="#cfad73" stop-opacity=".15"/><stop offset=".45" stop-color="#cfad73"/><stop offset="1" stop-color="#cfad73" stop-opacity=".25"/></linearGradient></defs><g class="spectral-grid">{grid}<path d="M20 25V176H418"/></g><g stroke="url(#spectral-fade)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">{"".join(curves)}</g><text x="20" y="194">01</text><text x="200" y="194">KÊNH PHỔ</text><text x="396" y="194">125</text></svg>'
         graphic = b64encode(spectrum_svg.encode("utf-8")).decode("ascii")
         st.html(f'<header class="spectral-hero"><div class="hero-copy"><div class="eyebrow"><span></span> AGRIVISION / PHÂN TÍCH ĐA PHƯƠNG THỨC</div><h1>Phân tích ảnh <em>nông nghiệp</em></h1><p>{escape(subtitle)}</p><div class="hero-modalities"><span>RGB <b>03</b></span><i></i><span>MS <b>05</b></span><i></i><span>HS <b>125</b></span><small>KÊNH DỮ LIỆU</small></div></div><div class="hero-spectrum" aria-hidden="true"><div class="spectrum-label">SPECTRAL SIGNATURE <span>125 BANDS</span></div><img class="spectrum-graphic" src="data:image/svg+xml;base64,{graphic}" alt=""/><span class="spectrum-note">Đường cong minh họa · không phải phổ đo của mẫu</span></div></header>')
     else:
@@ -212,9 +211,9 @@ def probability_chart(result, key):
     st.html('<div class="probability-chart"><div class="chart-eyebrow">PHÂN BỐ XÁC SUẤT <span>03 LỚP</span></div>' + ''.join(rows) + '</div>')
 
 
-def render_result(result, key="result", show_inputs=False):
+def render_result(result, key="result", show_inputs=False, show_photo=True):
     color = CLASS_COLORS[result.predicted_class]
-    preview = st.session_state.get("previews", {}).get(result.id)
+    preview = st.session_state.get("previews", {}).get(result.id) if show_photo else None
     photo = ''
     if preview:
         data = b64encode(preview).decode('ascii')

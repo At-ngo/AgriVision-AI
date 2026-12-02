@@ -60,11 +60,11 @@ def render():
     if not filtered:
         st.info("Không có kết quả phù hợp. Hãy đổi bộ lọc hoặc tên tệp tìm kiếm.")
         return
-    selected_id = st.selectbox("Chọn lượt để xem chi tiết", [r.id for r in filtered],
-                               format_func=lambda rid: next(f"{datetime.fromisoformat(r.created_at):%d/%m %H:%M:%S} · {r.inputs[0]['name']} · {CLASS_LABELS[r.predicted_class]} · {r.id}" for r in filtered if r.id == rid))
-    selected = next(r for r in filtered if r.id == selected_id)
     with st.container(border=True, key="history_detail"):
-        section_heading("02", "Chi tiết lượt phân tích", f"{selected.id} · {selected.created_at}")
+        section_heading("02", "Chi tiết lượt phân tích", "Chọn một lượt từ danh sách lọc để xem ảnh, xác suất và tải JSON.")
+        selected_id = st.selectbox("Chọn lượt để xem chi tiết", [r.id for r in filtered],
+                                   format_func=lambda rid: next(f"{datetime.fromisoformat(r.created_at):%d/%m %H:%M:%S} · {r.inputs[0]['name']} · {CLASS_LABELS[r.predicted_class]} · {r.id}" for r in filtered if r.id == rid))
+        selected = next(r for r in filtered if r.id == selected_id)
         left, right = st.columns([1, 1.15], gap="large")
         with left:
             preview = st.session_state.previews.get(selected.id)
@@ -75,7 +75,7 @@ def render():
             st.download_button("Tải JSON lượt này", result_json(selected), f"agrivision_{selected.id}.json", "application/json", icon=":material/download:", width="stretch", on_click="ignore")
             st.button("Xóa lượt này", icon=":material/delete_outline:", width="stretch", on_click=remove_result, args=(selected.id,), key="delete_history_item")
         with right:
-            render_result(selected, key="history_result", show_inputs=True)
+            render_result(selected, key="history_result", show_inputs=True, show_photo=False)
 
 
 with st.container(key="page_content"):

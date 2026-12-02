@@ -75,7 +75,18 @@ def render_history(source, artifacts=None, checkpoint_epoch=None):
         st.dataframe(frame, hide_index=True, width="stretch")
     if 'lr' in frame:
         st.caption('LR trong CSV là learning rate của nhóm tham số đầu tiên (backbone RGB), không phải LR của tất cả các head.')
-        st.line_chart(frame, x='epoch', y='lr', color='#cfad73', height=180)
+        st.markdown("**Learning rate theo epoch**")
+        lr_fig = go.Figure(go.Scatter(
+            x=frame.epoch, y=frame['lr'], name="LR backbone RGB", mode="lines+markers",
+            line=dict(color="#cfad73", width=2), marker=dict(size=4),
+            hovertemplate="Epoch %{x}<br>LR %{y:.2e}<extra></extra>",
+        ))
+        plot_layout(lr_fig, 210)
+        if checkpoint_epoch is not None:
+            lr_fig.add_vline(x=checkpoint_epoch, line_dash='dot', line_color='#8ec9a7', annotation_text='Checkpoint lưu')
+        lr_fig.update_xaxes(title="Epoch", dtick=max(1, len(frame) // 5))
+        lr_fig.update_yaxes(title="Learning rate", tickformat=".1e", rangemode="tozero")
+        st.plotly_chart(lr_fig, config=PLOT_CONFIG, width="stretch", key="lr_chart")
 
 
 def render_report(source):
@@ -139,8 +150,9 @@ def render_predictions(source):
     frame = read_artifact('validation_predictions.csv', read_predictions, source)
     if frame is None:
         return
-    only_errors = st.checkbox('Chỉ xem các mẫu dự đoán sai', value=True, key='prediction_errors_only')
-    actual = st.selectbox('Nhãn thực tế', ['all', *CLASSES], format_func=lambda name: 'Tất cả nhãn' if name == 'all' else CLASS_LABELS[name])
+    filter_left, filter_right = st.columns([1, 1], gap="medium", vertical_alignment="bottom")
+    only_errors = filter_left.checkbox('Chỉ xem các mẫu dự đoán sai', value=True, key='prediction_errors_only')
+    actual = filter_right.selectbox('Nhãn thực tế', ['all', *CLASSES], format_func=lambda name: 'Tất cả nhãn' if name == 'all' else CLASS_LABELS[name])
     selected = frame.loc[~frame.correct] if only_errors else frame
     if actual != 'all':
         selected = selected[selected.actual == actual]
@@ -161,12 +173,13 @@ def render():
         st.error(str(exc))
     project = live_summary(catalog)
     knowledge(project, catalog.get('runtime', {}))
-    if project.get('comparison'):
+    has_comparison = bool(project.get('comparison'))
+    if has_comparison:
         with st.container(border=True, key='model_comparison'):
             comparison(project)
 
     with st.container(border=True, key='experiment_chart'):
-        section_heading('03', 'Báo cáo và đối chiếu validation', 'Báo cáo từng lớp, ma trận nhầm lẫn, dự đoán từng mẫu và lịch sử SS-CFNet.')
+        section_heading('03' if has_comparison else '02', 'Báo cáo và đối chiếu validation', 'Báo cáo từng lớp, ma trận nhầm lẫn, dự đoán từng mẫu và lịch sử SS-CFNet.')
         sources = {'server': 'AI Core qua API', 'upload': 'Tệp thực nghiệm của bạn', 'demo': 'Số liệu minh họa'}
         source = st.radio('Nguồn số liệu', list(sources), format_func=sources.get,
                           index=list(sources).index(st.session_state.experiment_source_saved),
