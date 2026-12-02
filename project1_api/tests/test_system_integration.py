@@ -15,27 +15,23 @@ from app.main import app
 from app.model_loader import get_model_manager
 from app.predict import postprocess_output
 from src.inference import HybridPredictor, TorchPredictor, build_rgb_model
-from src.modules.spectral import as_chw, chemometric_features
+from src.modules.spectral import MS_BAND_INDICES, as_chw, chemometric_features, preprocess_uav_hs
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "project2_ui"))
 from core.api import ApiClient, ApiError
-from core.data import InputFile, decode_rgb, decode_spectral, validate_bundle
+from core.data import InputFile, decode_rgb, decode_spectral, preprocess_uav_hs as ui_preprocess_uav_hs, validate_bundle
 from core.service import ApiAnalysisService, history_csv, result_json
 from core.experiments import demo_artifacts, read_confusion, read_report
 
 
-def bundle(zero_hs=False):
-    image = BytesIO()
-    Image.new("RGB", (64, 64), (64, 160, 90)).save(image, "PNG")
-    files = [decode_rgb(InputFile("leaf.png", "RGB", image.getvalue()))]
+def bundle(zero_hs=False, spatial_size=32):
     rng = np.random.default_rng(42)
-    for modality, shape in (("MS", (5, 64, 64)), ("HS", (125, 32, 32))):
-        array = rng.uniform(0, 4096, shape).astype(np.float32)
-        if zero_hs and modality == "HS":
-            array[:] = 0
-        buffer = BytesIO()
-        np.save(buffer, array)
-        files.append(decode_spectral(InputFile("leaf.npy", modality, buffer.getvalue())))
+    array = rng.integers(100, 4096, (125, spatial_size, spatial_size), dtype=np.uint16)
+    if zero_hs:
+        array[:] = 0
+    buffer = BytesIO()
+    np.save(buffer, array)
+    files = [decode_spectral(InputFile("leaf.npy", "HS", buffer.getvalue()))]
     return validate_bundle("multimodal", files)
 
 
@@ -44,9 +40,10 @@ def real_settings(monkeypatch):
     monkeypatch.setattr(settings, "MODEL_PATH", str(MODEL_ROOT / "checkpoints/hybrid_ensemble_v6.joblib"))
 
 
-def test_real_checkpoint_end_to_end_and_exports(monkeypatch):
+@pytest.mark.parametrize("spatial_size", [32, 64])
+def test_real_checkpoint_end_to_end_and_exports(monkeypatch, spatial_size):
     real_settings(monkeypatch)
-    request = bundle()
+    request = bundle(spatial_size=spatial_size)
     with TestClient(app) as transport:
         client = ApiClient("http://testserver/api/v1", transport)
         status = client.status()["health"]
@@ -54,7 +51,14 @@ def test_real_checkpoint_end_to_end_and_exports(monkeypatch):
         assert status["supported_modes"] == ["multimodal"]
         result = ApiAnalysisService(client).analyze(request)
         engine = get_model_manager().engines["multimodal"]
-        direct = engine.predict_proba(request.files[0].array, request.files[1].array, request.files[2].array)
+        hs_32, ms_64, rgb_64 = preprocess_uav_hs(request.files[0].array)
+        ui_hs_32, ui_ms_64, ui_rgb_64 = ui_preprocess_uav_hs(request.files[0].array)
+        np.testing.assert_array_equal(hs_32, ui_hs_32)
+        np.testing.assert_array_equal(ms_64, ui_ms_64)
+        np.testing.assert_array_equal(rgb_64, ui_rgb_64)
+        if spatial_size == 64:
+            np.testing.assert_array_equal(ms_64, request.files[0].array[list(MS_BAND_INDICES)])
+        direct = engine.predict_proba(rgb_64, ms_64, hs_32)
         for index, name in enumerate(engine.classes):
             assert result.probabilities[name] == pytest.approx(direct[index], abs=2e-4)
         assert not result.is_demo and not result.mock_mode
@@ -70,11 +74,13 @@ def test_unavailable_rgb_and_zero_hs_never_return_mock(monkeypatch, tmp_path):
     real_settings(monkeypatch)
     # Test the missing-DL fallback independently of local downloaded checkpoints.
     monkeypatch.setattr(settings, 'DL_CHECKPOINT_PATH', str(tmp_path / 'missing_dl.pth'))
+    rgb_buf = BytesIO()
+    Image.new("RGB", (64, 64), (64, 160, 90)).save(rgb_buf, "PNG")
+    rgb_only = validate_bundle("rgb", [decode_rgb(InputFile("leaf.png", "RGB", rgb_buf.getvalue()))])
     with TestClient(app) as transport:
-        request = bundle()
         client = ApiClient("http://testserver/api/v1", transport)
-        with pytest.raises(ApiError, match="checkpoint"):
-            client.predict(validate_bundle("rgb", request.files[:1]))
+        with pytest.raises(ApiError, match="HS"):
+            client.predict(rgb_only)
         with pytest.raises(ApiError, match="HS"):
             client.predict(bundle(zero_hs=True))
 
@@ -84,31 +90,27 @@ def test_missing_model_reports_degraded_and_503(monkeypatch):
     monkeypatch.setattr(settings, "MODEL_PATH", "missing_model.pth")
     with TestClient(app) as transport:
         assert transport.get("/api/v1/health").json()["status"] == "degraded"
-        file = bundle().files[0].source
-        response = transport.post("/api/v1/predict", files={"file": (file.name, file.data)})
+        hs_file = bundle().files[0]
+        files = {"hs": (hs_file.source.name, hs_file.source.data)}
+        response = transport.post("/api/v1/predict", files=files)
         assert response.status_code == 503
         assert response.json()["error"]["code"] == "MODEL_UNAVAILABLE"
 
 
-@pytest.mark.parametrize("problem", ["missing", "mismatch", "object", "oversized_header", "wrong_channels", "nonfinite", "tiny"])
+@pytest.mark.parametrize("problem", ["missing", "object", "oversized_header", "wrong_channels", "nonfinite", "tiny"])
 def test_api_rejects_invalid_spectral_inputs(problem):
-    request = bundle()
-    files = {key: (file.source.name, file.source.data)
-             for key, file in zip(("file", "ms", "hs"), request.files)}
     if problem == "missing":
-        del files["hs"]
-    elif problem == "mismatch":
-        files["hs"] = ("different.npy", files["hs"][1])
+        files = {}
     else:
         data = BytesIO()
         if problem == "oversized_header":
             np.lib.format.write_array_header_1_0(data, dict(descr="<f8", fortran_order=False, shape=(125, 100000, 100000)))
         else:
             array = {"object": np.array([[["bad"]]], dtype=object),
-                     "wrong_channels": np.ones((4, 32, 32)), "nonfinite": np.full((5, 4, 4), np.nan),
-                     "tiny": np.ones((5, 1, 1))}.get(problem)
+                     "wrong_channels": np.ones((4, 32, 32)), "nonfinite": np.full((125, 4, 4), np.nan),
+                     "tiny": np.ones((125, 1, 1))}.get(problem)
             np.save(data, array)
-        files["ms"] = ("leaf.npy", data.getvalue())
+        files = {"hs": ("leaf.npy", data.getvalue())}
     with TestClient(app) as transport:
         response = transport.post("/api/v1/predict", files=files)
     assert response.status_code == 400
@@ -222,7 +224,7 @@ def test_full_hybrid_loads_sscfnet_and_uses_dl_for_zero_hs(tmp_path):
     assert engine.dl is not None and not engine.warnings
     assert engine.name.startswith("Hybrid Ensemble v6")
     request = bundle()
-    rgb, ms, hs = (file.array for file in request.files)
+    hs, ms, rgb = preprocess_uav_hs(request.files[0].array)
     features, _ = chemometric_features(hs, ms, rgb.astype(np.float32) / 255)
     expected = (.3 * engine.dl.predict_proba(rgb, ms, hs)
                 + .5 * engine.svm.predict_proba(features[None])[0]
@@ -240,8 +242,13 @@ def test_optional_rgb_checkpoint_enables_both_modes(tmp_path, monkeypatch):
     model = build_rgb_model("resnet18_rgb")
     torch.save({"model_state_dict": model.state_dict()}, path)
     monkeypatch.setattr(settings, "RGB_MODEL_PATH", str(path))
+    rgb_buf = BytesIO()
+    Image.new("RGB", (64, 64), (64, 160, 90)).save(rgb_buf, "PNG")
+    rgb_only = validate_bundle("rgb", [decode_rgb(InputFile("leaf.png", "RGB", rgb_buf.getvalue()))])
     with TestClient(app) as transport:
         api = ApiClient("http://testserver/api/v1", transport)
         assert api.status()["health"]["supported_modes"] == ["rgb", "multimodal"]
-        result = ApiAnalysisService(api).analyze(validate_bundle("rgb", bundle().files[:1]))
-        assert not result.mock_mode and result.mode == "rgb"
+        with pytest.raises(ApiError, match="HS"):
+            api.predict(rgb_only)
+        result = ApiAnalysisService(api).analyze(bundle())
+        assert not result.mock_mode and result.mode == "multimodal"

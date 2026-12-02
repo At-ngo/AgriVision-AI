@@ -1,14 +1,16 @@
-"""Integration and End-to-End API tests for FastAPI application (Task 6.1 & Phase 5)."""
+"""Integration and End-to-End API tests for FastAPI application (UAV HS -> MS + RGB -> Model)."""
 
 import io
+import numpy as np
 import pytest
+import tifffile
 from fastapi.testclient import TestClient
-from PIL import Image
 import torch
 
 from app.main import app
 from app.config import settings
-from app.model_loader import get_model_manager, build_rgb_architecture
+from app.model_loader import get_model_manager
+from src.models.model import SSCFNetClassifier
 
 
 @pytest.fixture
@@ -18,13 +20,31 @@ def client():
         yield test_client
 
 
-def create_image_file(format="JPEG", size=(250, 250), color=(120, 180, 90)) -> io.BytesIO:
-    """Tạo buffer ảnh giả lập hợp lệ bằng PIL."""
-    img = Image.new("RGB", size, color=color)
+def create_hs_npy_file(shape=(125, 32, 32), dtype=np.uint16) -> io.BytesIO:
+    """Tạo buffer siêu phổ HS .npy hợp lệ từ cảm biến UAV."""
+    rng = np.random.default_rng(42)
+    arr = rng.integers(100, 4096, shape, dtype=np.uint16) if dtype == np.uint16 else rng.uniform(0.1, 1.0, shape).astype(dtype)
     buf = io.BytesIO()
-    img.save(buf, format=format)
+    np.save(buf, arr)
     buf.seek(0)
     return buf
+
+
+def create_hs_tiff_file(shape=(32, 32, 125), dtype=np.uint16) -> io.BytesIO:
+    """Tạo buffer GeoTIFF siêu phổ HS .tif hợp lệ từ cảm biến UAV."""
+    rng = np.random.default_rng(42)
+    arr = rng.integers(100, 4096, shape, dtype=dtype)
+    buf = io.BytesIO()
+    tifffile.imwrite(buf, arr, photometric="minisblack")
+    buf.seek(0)
+    return buf
+
+
+def create_uav_hs_upload(filename="leaf.tif", shape=(32, 32, 125), buf=None, mime="image/tiff"):
+    """Tạo payload multipart đầu vào duy nhất 'hs' từ cảm biến UAV."""
+    if buf is None:
+        buf = create_hs_tiff_file(shape=shape) if filename.endswith((".tif", ".tiff")) else create_hs_npy_file(shape=shape)
+    return {"hs": (filename, buf, mime)}
 
 
 # ==============================================================================
@@ -75,13 +95,12 @@ def test_get_classes(client):
 
 
 # ==============================================================================
-# Endpoint /api/v1/predict - Thành Công (Success Cases)
+# Endpoint /api/v1/predict - Thành Công (32x32 & 64x64 UAV HS)
 # ==============================================================================
 
-def test_predict_valid_jpeg_image(client):
-    """Gửi ảnh JPEG hợp lệ -> Nhận kết quả chẩn đoán 200 OK."""
-    img_buf = create_image_file(format="JPEG")
-    files = {"file": ("leaf.jpg", img_buf, "image/jpeg")}
+def test_predict_valid_hs_32x32_tiff(client):
+    """Gửi 1 tệp HS 32x32x125 .tif -> Tự động nâng lên 64x64 tạo MS & RGB rồi nhận diện 200 OK."""
+    files = create_uav_hs_upload(filename="leaf_32.tif", shape=(32, 32, 125))
 
     response = client.post(f"{settings.API_V1_PREFIX}/predict", files=files)
     assert response.status_code == 200
@@ -92,36 +111,60 @@ def test_predict_valid_jpeg_image(client):
     assert body["data"] is not None
 
     data = body["data"]
+    assert data["mode"] == "multimodal"
     assert data["prediction"] in ["Health", "Rust", "Other"]
     assert 0.0 <= data["confidence"] <= 1.0
-    assert "probabilities" in data
     assert len(data["probabilities"]) == 3
-    assert "diagnosis" in data
     assert data["diagnosis"]["vi_name"] != ""
     assert data["diagnosis"]["severity"] in ["Low", "Medium", "High"]
-    assert data["diagnosis"]["recommendation"] != ""
     assert data["inference_time_ms"] > 0.0
+    assert data["preprocessing"]["input_hs_shape"] == [125, 32, 32]
+    assert data["preprocessing"]["pipeline_route"] == "32x32_upscale_ms_rgb_keep_hs32"
+    assert data["preprocessing"]["hs_model_shape"] == [125, 32, 32]
+    assert data["preprocessing"]["ms_shape"] == [5, 64, 64]
+    assert data["preprocessing"]["rgb_shape"] == [64, 64, 3]
 
 
-def test_predict_valid_png_image(client):
-    """Gửi ảnh PNG hợp lệ -> Nhận kết quả chẩn đoán 200 OK."""
-    img_buf = create_image_file(format="PNG")
-    files = {"file": ("plant_leaf.png", img_buf, "image/png")}
+def test_predict_valid_hs_64x64_npy(client):
+    """Gửi 1 tệp HS 64x64x125 .npy -> Tạo trực tiếp MS & RGB 64x64 rồi nén HS về 32x32."""
+    files = create_uav_hs_upload(filename="uav_patch_64.npy", shape=(125, 64, 64))
 
     response = client.post(f"{settings.API_V1_PREFIX}/predict", files=files)
     assert response.status_code == 200
     body = response.json()
     assert body["success"] is True
-    assert body["data"]["prediction"] in ["Health", "Rust", "Other"]
+    data = body["data"]
+    assert data["mode"] == "multimodal"
+    assert data["prediction"] in ["Health", "Rust", "Other"]
+    assert data["preprocessing"]["input_hs_shape"] == [125, 64, 64]
+    assert data["preprocessing"]["pipeline_route"] == "64x64_direct_ms_rgb_compress_hs32"
+    assert data["preprocessing"]["hs_model_shape"] == [125, 32, 32]
+    assert data["preprocessing"]["ms_shape"] == [5, 64, 64]
+    assert data["preprocessing"]["rgb_shape"] == [64, 64, 3]
 
 
 # ==============================================================================
 # Endpoint /api/v1/predict - Thất Bại & Ngoại Lệ (Failure Cases)
 # ==============================================================================
 
+def test_predict_requires_hs_input(client):
+    """Không gửi trường 'hs' -> Trả về lỗi 400 MISSING_HS_INPUT."""
+    response = client.post(f"{settings.API_V1_PREFIX}/predict", files={})
+    assert response.status_code == 400
+
+    body = response.json()
+    assert body["success"] is False
+    assert body["data"] is None
+    assert body["error"]["code"] == "MISSING_HS_INPUT"
+
+
 def test_predict_invalid_extension(client):
-    """Gửi tệp .txt -> Trả về lỗi 400 và format JSON chuẩn."""
-    files = {"file": ("document.txt", io.BytesIO(b"Hello text"), "text/plain")}
+    """Gửi tệp .txt -> Trả về lỗi 400 INVALID_SPECTRAL_DATA."""
+    files = create_uav_hs_upload(
+        filename="document.txt",
+        buf=io.BytesIO(b"Hello text"),
+        mime="text/plain",
+    )
 
     response = client.post(f"{settings.API_V1_PREFIX}/predict", files=files)
     assert response.status_code == 400
@@ -129,13 +172,16 @@ def test_predict_invalid_extension(client):
     body = response.json()
     assert body["success"] is False
     assert body["data"] is None
-    assert body["error"]["code"] == "INVALID_IMAGE_FORMAT"
-    assert "Chỉ chấp nhận" in body["error"]["message"]
+    assert body["error"]["code"] == "INVALID_SPECTRAL_DATA"
 
 
-def test_predict_corrupted_image(client):
-    """Gửi tệp bytes rác có đuôi .jpg -> Bắt lỗi 400 an toàn."""
-    files = {"file": ("broken.jpg", io.BytesIO(b"not a real jpeg image data"), "image/jpeg")}
+def test_predict_corrupted_hs_file(client):
+    """Gửi tệp bytes rác có đuôi .tif -> Bắt lỗi 400 an toàn."""
+    files = create_uav_hs_upload(
+        filename="broken.tif",
+        buf=io.BytesIO(b"not a real tiff spectral cube"),
+        mime="image/tiff",
+    )
 
     response = client.post(f"{settings.API_V1_PREFIX}/predict", files=files)
     assert response.status_code == 400
@@ -143,12 +189,16 @@ def test_predict_corrupted_image(client):
     body = response.json()
     assert body["success"] is False
     assert body["data"] is None
-    assert body["error"]["code"] in ["INVALID_IMAGE_FORMAT", "CORRUPTED_IMAGE"]
+    assert body["error"]["code"] == "INVALID_SPECTRAL_DATA"
 
 
 def test_predict_empty_file(client):
     """Gửi tệp rỗng 0 bytes -> Bắt lỗi 400 EMPTY_FILE."""
-    files = {"file": ("empty.jpg", io.BytesIO(b""), "image/jpeg")}
+    files = create_uav_hs_upload(
+        filename="empty.tif",
+        buf=io.BytesIO(b""),
+        mime="image/tiff",
+    )
 
     response = client.post(f"{settings.API_V1_PREFIX}/predict", files=files)
     assert response.status_code == 400
@@ -160,9 +210,13 @@ def test_predict_empty_file(client):
 
 def test_predict_payload_too_large(client, monkeypatch):
     """Gửi tệp vượt quá giới hạn dung lượng -> Trả về lỗi 413."""
-    monkeypatch.setattr(settings, "MAX_IMAGE_SIZE_MB", 1)
-    large_buf = io.BytesIO(b"\xff\xd8\xff" + b"0" * (2 * 1024 * 1024))
-    files = {"file": ("large.jpg", large_buf, "image/jpeg")}
+    monkeypatch.setattr(settings, "MAX_SPECTRAL_SIZE_MB", 1)
+    large_buf = io.BytesIO(b"0" * (2 * 1024 * 1024))
+    files = create_uav_hs_upload(
+        filename="large.tif",
+        buf=large_buf,
+        mime="image/tiff",
+    )
 
     response = client.post(f"{settings.API_V1_PREFIX}/predict", files=files)
     assert response.status_code == 413
@@ -176,11 +230,28 @@ def test_predict_payload_too_large(client, monkeypatch):
 # Endpoint /api/v1/predict - Suy Luận Mô Hình Thật (Real Model Inference)
 # ==============================================================================
 
-def test_predict_real_model_inference(client, tmp_path, monkeypatch):
-    """Kiểm tra chạy dự đoán với model thật được nạp trong bộ nhớ."""
-    temp_model = build_rgb_architecture("resnet18", num_classes=3)
-    ckpt_path = tmp_path / "saved_model.pth"
-    torch.save({"model_state_dict": temp_model.state_dict()}, ckpt_path)
+@pytest.mark.parametrize(
+    "in_shape,expected_route",
+    [
+        ((32, 32, 125), "32x32_upscale_ms_rgb_keep_hs32"),
+        ((64, 64, 125), "64x64_direct_ms_rgb_compress_hs32"),
+    ],
+)
+def test_predict_real_model_inference(client, tmp_path, monkeypatch, in_shape, expected_route):
+    """Kiểm tra chạy dự đoán với model multimodal thật cho cả ảnh UAV HS 32x32 và 64x64."""
+    temp_model = SSCFNetClassifier(rgb_pretrained=False)
+    ckpt_path = tmp_path / "saved_multimodal.pth"
+    torch.save(
+        {
+            "model_state_dict": temp_model.state_dict(),
+            "is_multimodal": True,
+            "serving": {
+                "model_name": "resnet18",
+                "class_to_idx": {"Health": 0, "Other": 1, "Rust": 2},
+            },
+        },
+        ckpt_path,
+    )
 
     manager = get_model_manager()
     manager.weights_path = str(ckpt_path)
@@ -189,16 +260,20 @@ def test_predict_real_model_inference(client, tmp_path, monkeypatch):
     manager.load_model(force_reload=True)
     assert manager.is_loaded is True
 
-    img_buf = create_image_file(format="JPEG")
-    files = {"file": ("test.jpg", img_buf, "image/jpeg")}
+    files = create_uav_hs_upload(filename="test.tif", shape=in_shape)
 
     response = client.post(f"{settings.API_V1_PREFIX}/predict", files=files)
     assert response.status_code == 200
 
     body = response.json()
     assert body["success"] is True
+    assert body["data"]["mode"] == "multimodal"
     assert body["data"]["prediction"] in ["Health", "Rust", "Other"]
     assert body["data"]["inference_time_ms"] > 0.0
+    assert body["data"]["preprocessing"]["pipeline_route"] == expected_route
+    assert body["data"]["preprocessing"]["hs_model_shape"] == [125, 32, 32]
+    assert body["data"]["preprocessing"]["ms_shape"] == [5, 64, 64]
+    assert body["data"]["preprocessing"]["rgb_shape"] == [64, 64, 3]
 
     # Dọn dẹp trả về trạng thái mock mode
     manager.unload_model()

@@ -6,11 +6,10 @@ Tuân thủ Task 5.1, 5.2, 5.3 theo tài liệu project1_api/PLAN.md và docs/sy
 
 import logging
 from contextlib import asynccontextmanager
-from typing import Optional
 from pathlib import Path
 
 from fastapi.concurrency import run_in_threadpool
-from app.uploads import read_upload, decode_rgb, decode_spectral
+from app.uploads import read_upload, decode_spectral
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, status
 from fastapi.exceptions import RequestValidationError
@@ -127,12 +126,24 @@ async def handle_request_validation_error(request: Request, exc: RequestValidati
     """Bắt lỗi dữ liệu request không đúng định dạng schema FastAPI."""
     logger.warning(f"Lỗi cú pháp yêu cầu (Validation): {str(exc)}")
 
+    missing_files = {
+        str(err["loc"][-1])
+        for err in exc.errors()
+        if err.get("type") == "missing" and len(err.get("loc", ())) >= 2 and err["loc"][0] == "body"
+    }
+    if "hs" in missing_files:
+        code = "MISSING_HS_INPUT"
+        message = "Bắt buộc gửi tệp siêu phổ cảm biến UAV tại trường 'hs' (định dạng NPY/TIF/TIFF, 125 kênh)."
+    else:
+        code = "INVALID_REQUEST_DATA"
+        message = "Dữ liệu gửi lên không đúng định dạng yêu cầu. Vui lòng kiểm tra lại trường tệp tin 'hs'."
+
     response_body = PredictResponse(
         success=False,
         data=None,
         error=ErrorDetail(
-            code="INVALID_REQUEST_DATA",
-            message="Dữ liệu gửi lên không đúng định dạng yêu cầu. Vui lòng kiểm tra lại trường tệp tin.",
+            code=code,
+            message=message,
         ),
     )
     return JSONResponse(
@@ -231,27 +242,20 @@ async def get_classes():
     f"{settings.API_V1_PREFIX}/predict",
     response_model=PredictResponse,
     tags=["Diagnosis & Inference"],
-    summary="Phân loại RGB hoặc RGB + MS + HS",
+    summary="Phân loại bệnh cây từ ảnh siêu phổ UAV (HS → MS + RGB → Model)",
+    description=(
+        "Nhận đầu vào duy nhất là tệp siêu phổ HS (125 kênh, 450–950nm) từ cảm biến UAV. "
+        "Hệ thống tự động kiểm tra kích thước không gian (64×64 hay 32×32) để tiền xử lý sinh ra "
+        "đa phổ MS (5 kênh, 64×64) và ảnh màu chuẩn RGB (64×64), chuẩn hóa HS về 32×32, "
+        "sau đó đưa cả tổ hợp HS + MS + RGB vào mô hình nhận diện."
+    ),
 )
 async def predict_disease(
-    file: UploadFile = File(..., description="Ảnh RGB PNG/JPEG, tối đa 10 MB"),
-    ms: Optional[UploadFile] = File(None, description="MS: NPY/TIFF, 5 kênh"),
-    hs: Optional[UploadFile] = File(None, description="HS: NPY/TIFF, 125 kênh"),
+    hs: UploadFile = File(..., description="HS từ cảm biến UAV: NPY/TIFF, 125 kênh (450–950nm), tối đa 50 MB"),
 ):
-    mode = "multimodal" if ms is not None or hs is not None else "rgb"
-    if mode == "multimodal" and (ms is None or hs is None):
-        raise ImageValidationError("Chế độ kết hợp cần đủ RGB, MS và HS.", "INCOMPLETE_BUNDLE")
-    rgb_data = await read_upload(file, settings.MAX_IMAGE_SIZE_MB)
-    rgb = await run_in_threadpool(decode_rgb, rgb_data, file.filename or "")
-    ms_array, hs_array = None, None
-    if mode == "multimodal":
-        stems = {Path(upload.filename or "").stem.casefold() for upload in (file, ms, hs)}
-        if len(stems) != 1:
-            raise ImageValidationError("Ba tệp cần cùng tên gốc.", "MISMATCHED_BUNDLE")
-        ms_data = await read_upload(ms, settings.MAX_SPECTRAL_SIZE_MB)
-        hs_data = await read_upload(hs, settings.MAX_SPECTRAL_SIZE_MB)
-        ms_array = await run_in_threadpool(decode_spectral, ms_data, ms.filename or "", 5)
-        hs_array = await run_in_threadpool(decode_spectral, hs_data, hs.filename or "", 125)
+    mode = "multimodal"
+    hs_data = await read_upload(hs, settings.MAX_SPECTRAL_SIZE_MB)
+    hs_array = await run_in_threadpool(decode_spectral, hs_data, hs.filename or "", 125)
     manager = get_model_manager()
     if mode not in manager.supported_modes:
         return JSONResponse(status_code=503, content=PredictResponse(
@@ -259,7 +263,7 @@ async def predict_disease(
                 message=f"Chưa có checkpoint hỗ trợ {mode}. Kiểm tra trạng thái mô hình trên giao diện.")
         ).model_dump())
     try:
-        result = await run_in_threadpool(manager.predict_files, rgb, mode, ms_array, hs_array)
+        result = await run_in_threadpool(manager.predict_hs, hs_array)
         return PredictResponse(success=True, data=result)
     except ValueError as exc:
         raise ImageValidationError(str(exc), "INVALID_MODEL_INPUT") from exc

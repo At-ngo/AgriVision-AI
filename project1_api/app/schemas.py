@@ -172,12 +172,40 @@ class DiagnosisDetail(BaseModel):
     )
 
 
+class PreprocessingInfo(BaseModel):
+    """Thông tin chi tiết bước tiền xử lý tự động từ ảnh cảm biến UAV HS sang MS + RGB."""
+    input_hs_shape: List[int] = Field(
+        ...,
+        description="Kích thước khối HS đầu vào từ cảm biến (C, H, W)",
+    )
+    pipeline_route: str = Field(
+        ...,
+        description="Nhánh xử lý không gian đã áp dụng (ví dụ: 64x64_direct_ms_rgb_compress_hs32 hoặc 32x32_upscale_ms_rgb_keep_hs32)",
+    )
+    hs_model_shape: List[int] = Field(
+        ...,
+        description="Kích thước khối HS sau chuẩn hóa đưa vào mô hình (125, 32, 32)",
+    )
+    ms_shape: List[int] = Field(
+        ...,
+        description="Kích thước khối đa phổ MS được tạo tự động (5, 64, 64)",
+    )
+    rgb_shape: List[int] = Field(
+        ...,
+        description="Kích thước ảnh màu chuẩn RGB được tạo tự động (64, 64, 3)",
+    )
+
+
 class PredictionData(BaseModel):
     """A prediction with the serving model and its explicit simulation flag."""
     model_name: str = ""
     mock_mode: bool = False
-    mode: str = "rgb"
+    mode: str = "multimodal"
     warnings: List[str] = Field(default_factory=list)
+    preprocessing: Optional[PreprocessingInfo] = Field(
+        default=None,
+        description="Thông tin bước tiền xử lý tự động HS -> MS + RGB",
+    )
     """Cấu trúc dữ liệu chi tiết của kết quả chẩn đoán."""
     prediction: str = Field(
         ...,

@@ -9,7 +9,9 @@ import torch
 from app import model_bridge
 from app.config import API_ROOT, MODEL_ROOT, settings
 from app.predict import mock_predict, postprocess_output
+from app.schemas import PreprocessingInfo
 from src.inference import build_rgb_model, load_predictor
+from src.modules.spectral import as_chw, preprocess_uav_hs, uav_hs_pipeline_route
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +103,25 @@ class ModelManager:
             result.model_name = engine.name
             result.warnings = list(engine.warnings)
         result.mode = mode
+        return result
+
+    def predict_hs(self, hs_raw):
+        """Tiền xử lý khối HS từ cảm biến UAV -> (HS 32x32, MS 64x64, RGB 64x64) và suy luận đa phương thức."""
+        t0 = time.perf_counter()
+        hs_chw = as_chw(hs_raw, 125)
+        _, in_h, in_w = hs_chw.shape
+        route = uav_hs_pipeline_route(in_h, in_w)
+        hs_32, ms_64, rgb_64 = preprocess_uav_hs(hs_chw)
+        result = self.predict_files(rgb_64, mode="multimodal", ms=ms_64, hs=hs_32)
+        total_ms = (time.perf_counter() - t0) * 1000.0
+        result.inference_time_ms = round(max(total_ms, result.inference_time_ms), 2)
+        result.preprocessing = PreprocessingInfo(
+            input_hs_shape=list(hs_chw.shape),
+            pipeline_route=route,
+            hs_model_shape=list(hs_32.shape),
+            ms_shape=list(ms_64.shape),
+            rgb_shape=list(rgb_64.shape),
+        )
         return result
 
     def predict(self, image_tensor):
