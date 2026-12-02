@@ -25,14 +25,26 @@ def npy_file(array, modality="MS", name="sample.npy"):
 
 
 class DataTests(unittest.TestCase):
-    def test_rgb_and_sample_archive_can_be_used_as_uploads(self):
+    def test_uav_hs_sample_archive_synthesizes_ms_and_rgb(self):
+        hs_sample, _ = sample_files("rust")
         with ZipFile(BytesIO(sample_zip("rust"))) as archive:
-            files = [InputFile(f.name, f.modality, archive.read(f"{f.modality}/{f.name}"))
-                     for f in sample_files("rust")]
-        decoded = [decode_rgb(files[0]), *(decode_spectral(f) for f in files[1:])]
+            hs_input = InputFile(hs_sample.name, "HS", archive.read(f"HS/{hs_sample.name}"))
+        decoded = [decode_spectral(hs_input)]
         bundle = validate_bundle("multimodal", decoded)
-        self.assertEqual(bundle.files[0].array.shape, (256, 256, 3))
-        self.assertEqual(bundle.files[2].array.shape, (125, 32, 32))
+        self.assertEqual(bundle.files[0].array.shape, (125, 64, 64))
+        self.assertEqual(bundle.rgb_array.shape, (64, 64, 3))
+        self.assertEqual(bundle.ms_array.shape, (5, 64, 64))
+        self.assertEqual(bundle.hs_model_array.shape, (125, 32, 32))
+        self.assertEqual(bundle.pipeline_route, "64x64_direct_ms_rgb_compress_hs32")
+
+    def test_uav_hs_32x32_upscales_ms_and_rgb_cleanly(self):
+        arr32 = np.arange(125 * 32 * 32, dtype=np.uint16).reshape(125, 32, 32)
+        decoded = [decode_spectral(npy_file(arr32, "HS", "uav32.npy"))]
+        bundle = validate_bundle("multimodal", decoded)
+        self.assertEqual(bundle.pipeline_route, "32x32_upscale_ms_rgb_keep_hs32")
+        self.assertEqual(bundle.rgb_array.shape, (64, 64, 3))
+        self.assertEqual(bundle.ms_array.shape, (5, 64, 64))
+        self.assertEqual(bundle.hs_model_array.shape, (125, 32, 32))
 
     def test_channel_first_and_last_npy_and_tiff(self):
         for modality, channels in (("MS", 5), ("HS", 125)):
@@ -66,13 +78,12 @@ class DataTests(unittest.TestCase):
         with self.assertRaisesRegex(InputError, "128 MB"):
             decode_spectral(InputFile("huge.npy", "HS", buffer.getvalue()))
 
-    def test_incomplete_or_mismatched_bundle_rejected(self):
-        files = sample_bundle("health", "multimodal").files
+    def test_invalid_modality_for_multimodal_bundle_rejected(self):
+        rgb_file = sample_bundle("health", "rgb").files
         with self.assertRaises(InputError):
-            validate_bundle("multimodal", files[:2])
-        modified = replace(files[2], source=replace(files[2].source, name="another.npy"))
-        with self.assertRaisesRegex(InputError, "cùng tên gốc"):
-            validate_bundle("multimodal", [*files[:2], modified])
+            validate_bundle("multimodal", [])
+        with self.assertRaisesRegex(InputError, "HS"):
+            validate_bundle("multimodal", rgb_file)
 
     def test_constant_band_preview_is_valid(self):
         preview = band_preview(np.ones((5, 8, 9)), 0)

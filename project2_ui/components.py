@@ -54,9 +54,8 @@ def load_style():
 
 @st.dialog("Hướng dẫn nhanh")
 def quick_help():
-    st.markdown("1. Tải đủ ba tệp **RGB + MS + HS** của cùng một mẫu.\n2. Kiểm tra ảnh và các kênh phổ xem trước.\n3. Nhấn **Phân tích ảnh**, xem kết quả và tải JSON.\n4. Mở **Lịch sử phân tích** để tìm kiếm hoặc xuất CSV.")
-    st.markdown("**MS** là ảnh đa phổ (5 kênh); **HS** là ảnh siêu phổ (125 kênh). Ba tệp của chế độ kết hợp cần cùng tên gốc.")
-    st.caption("Giao diện dùng mô hình đa phương thức, cần đủ RGB, MS và HS. Mẫu minh họa chỉ xuất hiện khi API được cấu hình MOCK_MODE=true. Khi mất kết nối, hãy nhấn Kết nối lại ở thanh bên.")
+    st.markdown("1. Tải lên **1 tệp dữ liệu siêu phổ (HS)** (`.tif`, `.tiff` hoặc `.npy`) thu từ cảm biến UAV.\n2. Xem trước hình ảnh và các kênh phổ, sau đó nhấn **Phân tích ảnh**.\n3. Theo dõi kết quả chẩn đoán, mức độ tin cậy và tải JSON nếu cần.\n4. Mở **Lịch sử phân tích** để tìm kiếm hoặc xuất CSV.")
+    st.caption("Mẫu minh họa chỉ xuất hiện khi API được cấu hình MOCK_MODE=true. Khi mất kết nối, hãy nhấn Kết nối lại ở thanh bên.")
 
 
 @st.cache_data(ttl=10, show_spinner=False)
@@ -88,7 +87,7 @@ def sidebar(pages, active_page):
             else:
                 st.markdown("**Đã kết nối · " + ("Giả lập API" if health["mock_mode"] else "Mô hình thật") + "**")
                 st.caption(health["active_model"])
-                st.caption("Đầu vào: RGB + MS + HS")
+                st.caption("Đầu vào: Siêu phổ UAV (HS)")
             if st.button("Kết nối lại", icon=":material/refresh:", width="stretch", key="reconnect_api"):
                 backend_status.clear()
                 st.rerun()
@@ -131,18 +130,19 @@ def metric_strip(items):
 
 def result_placeholder():
     rows = "".join(f'<div class="skeleton-row"><span>{escape(CLASS_LABELS[name])} <small>({name})</small></span><span class="skeleton-track" aria-hidden="true"></span><span class="skeleton-value" aria-hidden="true">—</span></div>' for name in CLASSES)
-    st.markdown(f'<div class="result-placeholder"><div class="scan-emblem">{LEAF}<span>RGB + MS + HS</span></div><p class="placeholder-title">Sẵn sàng khám phá<br>những điều <em>mắt chưa thấy.</em></p><p>Thêm ba ảnh của cùng một mẫu.<br>Kết quả phân tích sẽ xuất hiện tại đây.</p><div class="skeleton-chart" aria-label="Khung xem trước kết quả, chưa có dự đoán">{rows}</div><div class="waiting-label"><span></span> CHỜ DỮ LIỆU ĐẦU VÀO</div></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="result-placeholder"><div class="scan-emblem">{LEAF}<span>SIÊU PHỔ UAV</span></div><p class="placeholder-title">Sẵn sàng khám phá<br>những điều <em>mắt chưa thấy.</em></p><p>Tải tệp siêu phổ từ cảm biến UAV.<br>Kết quả chẩn đoán sẽ xuất hiện tại đây.</p><div class="skeleton-chart" aria-label="Khung xem trước kết quả, chưa có dự đoán">{rows}</div><div class="waiting-label"><span></span> CHỜ DỮ LIỆU ĐẦU VÀO</div></div>', unsafe_allow_html=True)
 
 
 def processing_panel(bundle):
     """A waiting visualization, without inventing model progress or probabilities."""
-    image = Image.fromarray(bundle.files[0].array)
+    rgb_preview = bundle.rgb_array if bundle.rgb_array is not None else bundle.files[0].array
+    image = Image.fromarray(rgb_preview)
     image.thumbnail((400, 400))
     buffer = BytesIO()
     image.save(buffer, "JPEG", quality=85)
     photo = b64encode(buffer.getvalue()).decode("ascii")
 
-    hs = bundle.files[2].array
+    hs = bundle.files[0].array
     spectrum = hs.astype(np.float64).mean(axis=(1, 2))
     span = float(np.ptp(spectrum))
     spectrum = (spectrum - spectrum.min()) / span if span else np.zeros_like(spectrum)

@@ -28,15 +28,14 @@ def main():
         page.goto(args.base_url, wait_until="domcontentloaded")
         expect(page.get_by_text("Đã kết nối · Mô hình thật", exact=True)).to_be_visible()
         expect(page.get_by_role("button", name="RGB", exact=True)).to_have_count(0)
-        expect(page.locator('input[type="file"]')).to_have_count(3)
+        expect(page.locator('input[type="file"]')).to_have_count(1)
         action = page.locator('.st-key-analyze_button button')
         expect(action).to_be_disabled()
-        files = sample_files("rust")
-        for index, file in enumerate(files):
-            page.locator('input[type="file"]').nth(index).set_input_files(
-                {"name": file.name, "mimeType": "application/octet-stream", "buffer": file.data})
-            expect(page.get_by_test_id("stFileUploader").nth(index).get_by_text(file.name, exact=True)).to_be_visible()
-            expect(page.get_by_test_id("stApp")).to_have_attribute("data-test-script-state", "notRunning")
+        hs_file, _ = sample_files("rust")
+        page.locator('input[type="file"]').first.set_input_files(
+            {"name": hs_file.name, "mimeType": "application/octet-stream", "buffer": hs_file.data})
+        expect(page.get_by_test_id("stFileUploader").first.get_by_text(hs_file.name, exact=True)).to_be_visible()
+        expect(page.get_by_test_id("stApp")).to_have_attribute("data-test-script-state", "notRunning")
         expect(action).to_be_enabled()
         action.click()
         expect(page.locator('.prediction')).to_be_visible()
@@ -67,8 +66,8 @@ def main():
 
         page.get_by_role("link", name=re.compile("Phân tích ảnh$")).click()
         expect(page.locator('.prediction')).to_be_visible()
-        page.locator('input[type="file"]').nth(1).set_input_files(
-            {"name": files[1].name, "mimeType": "application/octet-stream", "buffer": b"broken"})
+        page.locator('input[type="file"]').first.set_input_files(
+            {"name": hs_file.name, "mimeType": "application/octet-stream", "buffer": b"broken"})
         expect(action).to_be_disabled()
         expect(page.locator('.prediction')).to_have_count(0)
         checks.append("Invalid spectrum clears stale prediction and prevents inference")
@@ -76,7 +75,7 @@ def main():
         mobile = browser.new_page(viewport={"width": 375, "height": 812}, is_mobile=True,
                                   has_touch=True, reduced_motion="reduce")
         mobile.goto(args.base_url, wait_until="domcontentloaded")
-        expect(mobile.locator('input[type="file"]')).to_have_count(3)
+        expect(mobile.locator('input[type="file"]')).to_have_count(1)
         collapse = mobile.get_by_test_id("stSidebarCollapseButton").get_by_role("button")
         if mobile.get_by_test_id("stSidebar").get_attribute("aria-expanded") == "true":
             collapse.click()

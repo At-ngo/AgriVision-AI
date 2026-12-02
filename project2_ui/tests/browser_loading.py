@@ -92,14 +92,15 @@ def main():
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 expect.set_options(timeout=20000)
                 page.goto("http://127.0.0.1:8502")
-                expect(page.locator('input[type="file"]')).to_have_count(3)
-                data = ROOT / "project3_model/AI-for-Agriculture-2026/Data/seed42_val20/validation"
-                for i, (modality, extension) in enumerate((("RGB", ".png"), ("MS", ".tif"), ("HS", ".tif"))):
-                    path = data / modality / ("Health_hyper_7" + extension)
-                    page.locator('input[type="file"]').nth(i).set_input_files(str(path))
-                    expect(page.get_by_test_id("stFileUploader").nth(i).get_by_text(path.name, exact=True)).to_be_visible()
-                    page.wait_for_timeout(650)  # Allow the upload callback's rerun to finish.
-                    expect(page.get_by_test_id("stApp")).to_have_attribute("data-test-script-state", "notRunning")
+                expect(page.locator('input[type="file"]')).to_have_count(1)
+                data = ROOT / "project3_model/AI-for-Agriculture-2026/data_split/seed42_val20/validation"
+                if not data.exists():
+                    data = ROOT / "project3_model/AI-for-Agriculture-2026/Data/seed42_val20/validation"
+                path = data / "HS" / "Health_hyper_7.tif"
+                page.locator('input[type="file"]').first.set_input_files(str(path))
+                expect(page.get_by_test_id("stFileUploader").first.get_by_text(path.name, exact=True)).to_be_visible()
+                page.wait_for_timeout(650)  # Allow the upload callback's rerun to finish.
+                expect(page.get_by_test_id("stApp")).to_have_attribute("data-test-script-state", "notRunning")
 
                 button = page.locator(".st-key-analyze_button button")
                 for fail in (False, True, False):

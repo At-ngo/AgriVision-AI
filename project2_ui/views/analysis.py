@@ -7,7 +7,7 @@ import streamlit as st
 
 from components import page_header, processing_panel, render_result, result_placeholder, section_heading
 from core.config import HISTORY_LIMIT, SAMPLE_LABELS
-from core.data import InputError, InputFile, band_preview, decode_rgb, decode_spectral, validate_bundle
+from core.data import InputError, InputFile, MS_BAND_NAMES, band_preview, decode_rgb, decode_spectral, validate_bundle
 from core.samples import sample_bundle, sample_zip
 from core.service import ApiAnalysisService, result_json
 from core.api import ApiError, api_url
@@ -57,23 +57,31 @@ def decode(source):
 
 
 def show_preview(bundle, disabled=False):
-    rgb_file = bundle.files[0]
+    hs_file = bundle.files[0]
+    rgb_arr = bundle.rgb_array
+    ms_arr = bundle.ms_array
     tabs = st.tabs(["Ảnh RGB", "Đa phổ · MS", "Siêu phổ · HS"])
     with tabs[0], st.container(key="preview_RGB"):
-        st.image(rgb_file.array, width="stretch")
-    for tab, file in zip(tabs[1:], bundle.files[1:]):
-        with tab:
-            index = st.slider("Kênh xem trước", 1, file.array.shape[0], 1,
-                              key=f"band_{file.source.modality}_{st.session_state.input_epoch}", disabled=disabled)
-            preview = band_preview(file.array, index - 1)
-            rgb = np.stack([preview // 2, preview, preview * .6], axis=-1).astype("uint8")
-            st.image(rgb, width="stretch")
-            st.caption(f"{file.source.modality} · Kênh {index} · Màu giả, giãn tương phản 2–98% để xem trước; không thay đổi đầu vào.")
-    m = rgb_file.metadata
-    st.markdown(f'<div class="input-meta"><span>{m["width"]} × {m["height"]} px</span><span>RGB · 3 kênh</span><span>{m["bytes"] / 1024:.0f} KB</span></div>', unsafe_allow_html=True)
-    st.caption(" · ".join(f'{f.source.modality}: {f.metadata["channels"]} kênh, {f.metadata["width"]} × {f.metadata["height"]} px' for f in bundle.files[1:]))
+        st.image(rgb_arr, width="stretch")
+    with tabs[1]:
+        index = st.slider("Kênh xem trước (MS)", 1, ms_arr.shape[0], 1,
+                          key=f"band_MS_{st.session_state.input_epoch}", disabled=disabled)
+        preview = band_preview(ms_arr, index - 1)
+        rgb = np.stack([preview // 2, preview, preview * .6], axis=-1).astype("uint8")
+        st.image(rgb, width="stretch")
+        st.caption(f"MS · Kênh {index}: {MS_BAND_NAMES[index - 1]} · Màu giả, giãn tương phản 2–98% để xem trước.")
+    with tabs[2]:
+        index = st.slider("Kênh xem trước (HS)", 1, hs_file.array.shape[0], 1,
+                          key=f"band_HS_{st.session_state.input_epoch}", disabled=disabled)
+        preview = band_preview(hs_file.array, index - 1)
+        rgb = np.stack([preview // 2, preview, preview * .6], axis=-1).astype("uint8")
+        st.image(rgb, width="stretch")
+        approx_nm = 450 + 4 * (index - 1)
+        st.caption(f"HS · Kênh {index}/125 (~{approx_nm}nm) · Màu giả, giãn tương phản 2–98% để xem trước.")
+    m = hs_file.metadata
+    st.markdown(f'<div class="input-meta"><span>{m["width"]} × {m["height"]} px</span><span>HS · {m["channels"]} kênh</span><span>{m["bytes"] / 1024:.0f} KB</span></div>', unsafe_allow_html=True)
     if bundle.origin.startswith("sample:"):
-        st.caption("Ảnh minh họa từ [PlantVillage](https://huggingface.co/datasets/mohanty/PlantVillage), chưa phải dataset của đồ án. MS/HS là mảng tổng hợp.")
+        st.caption("Dữ liệu minh họa tổng hợp từ ảnh lá [PlantVillage](https://huggingface.co/datasets/mohanty/PlantVillage).")
 
 
 def run_analysis(bundle):
@@ -83,7 +91,8 @@ def run_analysis(bundle):
     except ApiError as exc:
         st.session_state.analysis_error = str(exc)
         return
-    image = Image.fromarray(bundle.files[0].array)
+    preview_src = bundle.rgb_array if bundle.rgb_array is not None else bundle.files[0].array
+    image = Image.fromarray(preview_src)
     image.thumbnail((480, 320))
     preview = BytesIO()
     image.save(preview, "JPEG", quality=82)
@@ -96,7 +105,7 @@ def run_analysis(bundle):
 
 
 def render():
-    page_header("Phân tích ảnh", "Phân tích ảnh nông nghiệp", "Kết hợp ảnh RGB, đa phổ MS và siêu phổ HS của cùng một mẫu để phân loại.")
+    page_header("Phân tích ảnh", "Phân tích ảnh nông nghiệp", "Tải lên dữ liệu siêu phổ từ cảm biến UAV để chẩn đoán tình trạng bệnh trên lá.")
     backend = st.session_state.backend
     health = backend.get("health", {})
     mode = "multimodal"
@@ -140,36 +149,35 @@ def render():
         action_area = st.container(key="analysis_action")
         upload_states = {}
         if source == "Tải tệp của bạn":
-            modalities = ["RGB", "MS", "HS"]
-            st.caption("Chọn đủ ba tệp cùng tên gốc vào đúng ô RGB, MS và HS.")
+            modality = "HS"
+            st.caption("Chọn tệp ảnh siêu phổ (HS) thu từ cảm biến UAV.")
             files, digest = [], sha256(mode.encode())
-            for modality in modalities:
-                key = f"upload_{modality}_{st.session_state.input_epoch}"
-                with st.container(key=f"uploader_{modality}"):
-                    uploaded = st.file_uploader(
-                        f"Ảnh {modality}" if modality == "RGB" else f"Dữ liệu {'đa phổ' if modality == 'MS' else 'siêu phổ'} ({modality})",
-                        type=["png", "jpg", "jpeg"] if modality == "RGB" else ["npy", "tif", "tiff"],
-                        help=f"PNG/JPG/JPEG, tối đa {health.get('max_image_size_mb', 10)} MB." if modality == "RGB" else f"NPY/TIFF, tối đa {health.get('max_spectral_size_mb', 50)} MB. Cần {'5' if modality == 'MS' else '125'} kênh.",
-                        key=key, on_change=remember_upload, args=(modality, key), disabled=pending,
-                    )
-                file = st.session_state.stored_uploads.get(modality)
-                if file is not None:
-                    digest.update(file.modality.encode() + file.name.encode() + file.data)
-                    if uploaded is None:
-                        st.caption(f"Đang giữ: {file.name}. Chọn Bắt đầu lượt mới để bỏ tệp.")
-                    try:
-                        limit_mb = health.get("max_image_size_mb", 10) if modality == "RGB" else health.get("max_spectral_size_mb", 50)
-                        if len(file.data) > limit_mb * 1024 * 1024:
-                            raise InputError(f"Tệp vượt giới hạn API {limit_mb} MB.")
-                        files.append(decode(file))
-                        upload_states[modality] = "ready"
-                    except InputError as exc:
-                        upload_states[modality] = "error"
-                        errors.append(f"{modality}: {exc}")
-                else:
-                    upload_states[modality] = "missing"
-                    digest.update(f"missing:{modality}".encode())
-            if len(files) == len(modalities) and not errors:
+            key = f"upload_HS_{st.session_state.input_epoch}"
+            with st.container(key="uploader_HS"):
+                uploaded = st.file_uploader(
+                    "Dữ liệu siêu phổ cảm biến UAV (HS)",
+                    type=["tif", "tiff", "npy"],
+                    help=f"GeoTIFF (.tif/.tiff) hoặc .npy, tối đa {health.get('max_spectral_size_mb', 50)} MB.",
+                    key=key, on_change=remember_upload, args=(modality, key), disabled=pending,
+                )
+            file = st.session_state.stored_uploads.get(modality)
+            if file is not None:
+                digest.update(file.modality.encode() + file.name.encode() + file.data)
+                if uploaded is None:
+                    st.caption(f"Đang giữ: {file.name}. Chọn Bắt đầu lượt mới để bỏ tệp.")
+                try:
+                    limit_mb = health.get("max_spectral_size_mb", 50)
+                    if len(file.data) > limit_mb * 1024 * 1024:
+                        raise InputError(f"Tệp vượt giới hạn API {limit_mb} MB.")
+                    files.append(decode(file))
+                    upload_states["HS"] = "ready"
+                except InputError as exc:
+                    upload_states["HS"] = "error"
+                    errors.append(f"HS: {exc}")
+            else:
+                upload_states["HS"] = "missing"
+                digest.update(b"missing:HS")
+            if len(files) == 1 and not errors:
                 try:
                     bundle = validate_bundle(mode, files)
                 except InputError as exc:
@@ -187,27 +195,23 @@ def render():
             st.error(message, icon=":material/error_outline:")
         with action_area:
             if source == "Tải tệp của bạn":
-                steps_html = "".join(
-                    f'<span class="upload-step upload-step-{upload_states.get(m, "missing")}">'
+                hs_state = upload_states.get("HS", "missing")
+                steps_html = (
+                    f'<span class="upload-step upload-step-{hs_state}">'
                     f'<span class="upload-step-dot" aria-hidden="true">'
-                    f'{"✓" if upload_states.get(m) == "ready" else ("!" if upload_states.get(m) == "error" else "○")}</span>'
-                    f'{m}</span>'
-                    for m in ("RGB", "MS", "HS")
+                    f'{"✓" if hs_state == "ready" else ("!" if hs_state == "error" else "○")}</span>'
+                    f'Dữ liệu siêu phổ HS</span>'
                 )
-                st.html(f'<div class="upload-checklist" aria-label="Tiến độ tải tệp đầu vào">{steps_html}</div>')
+                st.html(f'<div class="upload-checklist" aria-label="Trạng thái tệp đầu vào">{steps_html}</div>')
             if not supported:
                 label = "Chờ máy chủ sẵn sàng"
             elif bundle is not None:
                 label = "Phân tích mẫu" if source == "Mẫu minh họa" else "Phân tích ảnh"
             elif source == "Tải tệp của bạn":
-                ready_count = sum(state == "ready" for state in upload_states.values())
-                missing = [m for m in ("RGB", "MS", "HS") if upload_states.get(m) != "ready"]
-                if ready_count == 0 and not errors:
-                    label = "Tải dữ liệu để bắt đầu"
-                elif missing:
-                    label = f"Còn thiếu {', '.join(missing)} ({ready_count}/3)"
-                else:
+                if upload_states.get("HS") == "error" or errors:
                     label = "Kiểm tra lại dữ liệu đầu vào"
+                else:
+                    label = "Tải dữ liệu để bắt đầu"
             else:
                 label = "Tải dữ liệu để bắt đầu"
             st.button("Đang phân tích…" if pending else label, icon=":material/arrow_forward:",
@@ -222,9 +226,9 @@ def render():
                   on_click=reset_analysis, key="reset_analysis", disabled=pending)
         if source == "Mẫu minh họa":
             with st.expander("Tải bộ mẫu và xem nguồn"):
-                st.download_button("Tải bộ mẫu RGB + MS + HS", sample_zip(sample), f"agrivision_demo_{sample}.zip",
+                st.download_button("Tải mẫu siêu phổ HS minh họa", sample_zip(sample), f"agrivision_demo_{sample}.zip",
                                    "application/zip", icon=":material/download:", width="stretch", on_click="ignore")
-                st.caption("Ảnh PlantVillage: CC BY-SA 3.0, Mohanty, Hughes & Salathé. Ảnh gốc không chỉnh sửa; MS/HS không phải phép đo đi kèm ảnh.")
+                st.caption("Ảnh lá gốc PlantVillage: CC BY-SA 3.0, Mohanty, Hughes & Salathé. Khối HS là dữ liệu tổng hợp phục vụ minh họa luồng tiền xử lý.")
 
     with result_col:
         with st.container(border=True, key="analysis_right"):

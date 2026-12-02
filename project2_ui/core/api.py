@@ -55,9 +55,10 @@ class ApiClient:
         return {"health": health, "classes": classes["classes"]}
 
     def predict(self, request):
-        fields = {"RGB": "file", "MS": "ms", "HS": "hs"}
-        files = {fields[file.source.modality]: (file.source.name, file.source.data,
-                 "application/octet-stream") for file in request.files}
+        hs_file = next((file for file in request.files if file.source.modality == "HS"), None)
+        if hs_file is None:
+            raise ApiError("Cần dữ liệu siêu phổ HS (125 kênh) từ cảm biến UAV.")
+        files = {"hs": (hs_file.source.name, hs_file.source.data, "application/octet-stream")}
         value = self._json("POST", "/predict", files=files)
         if value.get("success") is not True or not isinstance(value.get("data"), dict):
             error = value.get("error") or {}

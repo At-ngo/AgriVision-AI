@@ -122,14 +122,14 @@ def result_json(result):
 def history_frame(results):
     return pd.DataFrame([
         {"Mã lượt": r.id, "Thời gian (+07:00)": r.created_at,
-         "Tệp RGB": r.inputs[0]["name"], "Chế độ": MODES[r.mode],
+         "Tệp HS": r.inputs[0]["name"], "Chế độ": MODES[r.mode],
          "Lớp": r.predicted_class, "Diễn giải": CLASS_LABELS[r.predicted_class],
          "Độ tin cậy (%)": round(r.confidence * 100, 2),
          **{f"P({c})": r.probabilities[c] for c in CLASSES},
          "Mô hình": r.model, "Dữ liệu minh họa": r.is_demo, "API giả lập": r.mock_mode,
          "Suy luận (ms)": r.inference_time_ms}
         for r in results
-    ], columns=["Mã lượt", "Thời gian (+07:00)", "Tệp RGB", "Chế độ", "Lớp", "Diễn giải",
+    ], columns=["Mã lượt", "Thời gian (+07:00)", "Tệp HS", "Chế độ", "Lớp", "Diễn giải",
                 "Độ tin cậy (%)", *[f"P({c})" for c in CLASSES], "Mô hình", "Dữ liệu minh họa", "API giả lập", "Suy luận (ms)"])
 
 

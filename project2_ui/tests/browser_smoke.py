@@ -73,13 +73,12 @@ def main():
         translated = page.get_by_test_id('stFileUploaderDropzone').first.evaluate("e=>({text:getComputedStyle(e.querySelector('[data-testid=stFileUploaderDropzoneInstructions] > div > span:first-child'),'::after').content, button:getComputedStyle(e.querySelector('button'),'::after').content})")
         assert "Kéo thả tệp" in translated['text'] and "Chọn tệp" in translated['button']
         checks.append("Vietnamese native upload copy and actionable disabled state")
-        files = sample_files("rust")
-        for index, file in enumerate(files):
-            page.locator('input[type="file"]').nth(index).set_input_files({
-                "name": file.name, "mimeType": "image/png" if index == 0 else "application/octet-stream", "buffer": file.data,
-            })
-            expect(page.get_by_test_id("stFileUploader").nth(index).get_by_text(file.name, exact=True)).to_be_visible()
-            expect(page.get_by_test_id("stApp")).to_have_attribute("data-test-script-state", "notRunning")
+        hs_file, _ = sample_files("rust")
+        page.locator('input[type="file"]').first.set_input_files({
+            "name": hs_file.name, "mimeType": "application/octet-stream", "buffer": hs_file.data,
+        })
+        expect(page.get_by_test_id("stFileUploader").first.get_by_text(hs_file.name, exact=True)).to_be_visible()
+        expect(page.get_by_test_id("stApp")).to_have_attribute("data-test-script-state", "notRunning")
         expect(analyze).to_be_enabled()
         analyze.click()
         expect(page.locator('.prediction')).to_be_visible()
@@ -88,7 +87,7 @@ def main():
         uploaded_result = json.loads(Path(uploaded_download.value.path()).read_text(encoding="utf-8"))
         assert uploaded_result["mode"] == "multimodal" and uploaded_result["mock_mode"]
         page.screenshot(path=str(output / "multimodal.png"), full_page=True)
-        checks.append("Uploaded RGB + MS + HS bundle")
+        checks.append("Uploaded UAV HS cube with auto-synthesized MS + RGB")
 
         page.get_by_role("link", name=re.compile("Lịch sử phân tích$")).click()
         expect(page.get_by_text("Chi tiết lượt phân tích", exact=True)).to_be_visible()
@@ -109,7 +108,7 @@ def main():
         page.get_by_role("link", name=re.compile("Phân tích ảnh$")).click()
         expect(analyze).to_be_enabled()
         expect(page.locator('.prediction')).to_be_visible()
-        page.locator('input[type="file"]').nth(1).set_input_files({"name": "broken.npy", "mimeType": "application/octet-stream", "buffer": b"not numpy"})
+        page.locator('input[type="file"]').first.set_input_files({"name": "broken.npy", "mimeType": "application/octet-stream", "buffer": b"not numpy"})
         expect(page.get_by_test_id("stAlert")).to_be_visible()
         expect(analyze).to_be_disabled()
         expect(page.locator('.prediction')).to_have_count(0)

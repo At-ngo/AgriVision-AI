@@ -43,7 +43,7 @@ def render():
     with st.container(border=True, key="history_controls"):
         section_heading("01", "Tra cứu kết quả", "Bộ lọc áp dụng cho cả danh sách và tệp CSV xuất ra.")
         a, b = st.columns([2, 1])
-        query = a.text_input("Tìm tên tệp", placeholder="Nhập tên ảnh RGB…")
+        query = a.text_input("Tìm tên tệp", placeholder="Nhập tên tệp HS…")
         label = b.selectbox("Lớp phân loại", ["all", *CLASSES], format_func=lambda v: "Tất cả lớp" if v == "all" else f"{CLASS_LABELS[v]} ({v})")
         filtered = [r for r in history if query.casefold() in r.inputs[0]["name"].casefold()
                     and (label == "all" or r.predicted_class == label)]

@@ -137,13 +137,13 @@ class AppFlowTests(unittest.TestCase):
         self.assertIsNone(app.session_state["current_result"])
         self.assertEqual(len(app.session_state["history"]), 1)
 
-    def test_real_spectral_server_has_no_rgb_or_synthetic_sample_choice(self):
+    def test_real_spectral_server_has_single_uav_hs_uploader(self):
         state = {"available": True, "health": {"supported_modes": ["multimodal"],
                  "active_model": "Spectral Ensemble", "mock_mode": False}, "classes": []}
         with patch("components.backend_status", return_value=state):
             run(self.app)
         self.assertFalse(self.app.exception)
-        self.assertEqual(len(self.app.get("file_uploader")), 3)
+        self.assertEqual(len(self.app.get("file_uploader")), 1)
         self.assertFalse(any(group.key == "mode_selector" for group in self.app.button_group))
         self.assertTrue(self.app.button(key="analyze_button").disabled)
 
@@ -153,7 +153,7 @@ class AppFlowTests(unittest.TestCase):
         with patch("components.backend_status", return_value=state):
             run(self.app)
         self.assertFalse(self.app.exception)
-        self.assertEqual(len(self.app.get("file_uploader")), 3)
+        self.assertEqual(len(self.app.get("file_uploader")), 1)
         self.assertTrue(self.app.button(key="analyze_button").disabled)
 
 
