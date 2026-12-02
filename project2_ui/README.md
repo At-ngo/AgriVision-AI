@@ -26,8 +26,8 @@ Mặc định UI gọi `http://127.0.0.1:8000/api/v1`. Đổi địa chỉ bằn
 ## Luồng sử dụng
 
 1. Thanh bên báo kết nối, chế độ thật/giả lập và tên mô hình đang phục vụ. Nhấn **Kết nối lại** sau khi khởi động lại backend.
-2. UI chỉ phân tích **RGB + MS + HS** bằng mô hình đa phương thức. Không có bộ chọn RGB riêng; nút phân tích chỉ bật khi API hỗ trợ đa phương thức và đã có đủ ba tệp.
-3. Tải tệp cùng tên gốc, xem ảnh/kênh phổ rồi nhấn **Phân tích ảnh**. Lỗi API hiện ngay ở vùng thao tác; không tạo kết quả hoặc lịch sử khi thất bại.
+2. UI nhận đầu vào duy nhất là tệp **siêu phổ HS từ cảm biến UAV**, tự động tiền xử lý tái tạo **MS (5 kênh)** + **RGB** và phân tích bằng mô hình đa phương thức (**HS + MS + RGB**).
+3. Tải lên tệp HS (`.tif`, `.tiff` hoặc `.npy`), xem trước ảnh RGB và các kênh phổ MS/HS được tái tạo tự động rồi nhấn **Phân tích ảnh**. Lỗi API hiện ngay ở vùng thao tác; không tạo kết quả hoặc lịch sử khi thất bại.
 4. Kết quả gồm nhãn, xác suất từng lớp, tên mô hình, độ trễ, thông tin tham khảo từ API và JSON tải xuống. Tên lớp lấy theo định danh `Health`, `Other`, `Rust`; không suy ra nhãn bằng vị trí tùy ý.
 5. Lịch sử giữ tối đa 100 lượt và ảnh thu nhỏ trong phiên. Có thể lọc, xem lại, xóa hoặc xuất CSV UTF-8 BOM/JSON. Đóng/tải lại phiên có thể mất lịch sử.
 6. **Mô hình & thực nghiệm** mặc định đọc catalog và báo cáo từ AI Core qua API. Chọn lần chạy để xem lịch sử huấn luyện, classification report, confusion matrix. Thiếu tệp được báo rõ, không thay bằng số liệu mẫu.
@@ -36,11 +36,9 @@ Mặc định UI gọi `http://127.0.0.1:8000/api/v1`. Đổi địa chỉ bằn
 
 | Nguồn | Định dạng | Giới hạn mặc định |
 |---|---|---|
-| RGB | PNG/JPG/JPEG | 10 MB, 24 triệu pixel, áp dụng EXIF orientation |
-| MS | NPY/TIF/TIFF | 50 MB, đúng 5 kênh |
-| HS | NPY/TIF/TIFF | 50 MB, đúng 125 kênh |
+| HS (Cảm biến UAV) | NPY/TIF/TIFF | 50 MB, đúng 125 kênh (450–950nm) |
 
-MS/HS nhận CHW hoặc HWC (ưu tiên CHW khi cả hai cùng khớp), mảng số thực/nguyên hữu hạn, tối đa 128 MB sau giải mã, mỗi chiều không gian ít nhất 2 pixel. NPY không cho phép pickle/object. Bộ dữ liệu huấn luyện sử dụng MS 64×64 và HS 32×32; nên dùng dữ liệu cùng quy trình thu nhận. Ba tệp phải cùng tên gốc, ví dụ `RGB/leaf.png`, `MS/leaf.npy`, `HS/leaf.tif`.
+HS nhận CHW hoặc HWC (ưu tiên CHW khi cả hai cùng khớp), mảng số thực/nguyên hữu hạn, tối đa 128 MB sau giải mã, mỗi chiều không gian ít nhất 2 pixel. NPY không cho phép pickle/object. Hệ thống tự động kiểm tra kích thước không gian của HS (`64×64` hoặc `32×32`) để sinh ra MS (`5×64×64`) và RGB (`64×64×3`) khớp chuẩn huấn luyện trước khi chuẩn hóa HS về `32×32` đưa vào mô hình.
 
 TIFF HS có 126 kênh trong bộ gốc được đọc bằng 125 kênh đầu, giống huấn luyện. Bộ validation có nhãn đang nằm tại `../project3_model/AI-for-Agriculture-2026/Data/seed42_val20/validation`; đáp án là `ground_truth.csv` trong thư mục đó.
 

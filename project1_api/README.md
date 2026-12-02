@@ -40,11 +40,13 @@ Danh mục Health/Other/Rust với tên tiếng Việt và mô tả. Hậu xử 
 
 | Trường | Nội dung |
 |---|---|
-| `file` | RGB, bắt buộc, PNG/JPG/JPEG |
-| `ms` | MS 5 kênh, NPY/TIF/TIFF, tùy chọn cùng `hs` |
-| `hs` | HS 125 kênh, NPY/TIF/TIFF, tùy chọn cùng `ms` |
+| `hs` | HS từ cảm biến UAV (125 kênh, 450–950nm), NPY/TIF/TIFF, bắt buộc, tối đa 50 MB |
 
-Chỉ `file` là RGB; có `ms` hoặc `hs` thì bắt buộc đủ cả ba tệp và cùng tên gốc. Chấp nhận CHW/HWC, ưu tiên CHW khi mơ hồ; không padding kênh hay tạo modality rỗng. Kiểm tra dung lượng, header mảng trước giải mã, số kênh, giá trị hữu hạn và kích thước không gian. RGB áp dụng EXIF orientation. Tệp không được lưu xuống ổ đĩa bởi endpoint.
+Chỉ cần gửi duy nhất tệp `hs` thu từ cảm biến UAV (`32×32` hoặc `64×64`). Backend tự động kiểm tra độ phân giải không gian:
+- Nếu `HS` là `64×64`: trích xuất trực tiếp `MS` (`5×64×64`, các kênh `[8, 25, 50, 72, 96]`) và `RGB` (`64×64×3`, giãn tương phản phân vị `2–98%` từng kênh `[50, 25, 8]`), sau đó nén `HS` xuống `32×32` bằng `bilinear antialias` để khớp đầu vào mô hình.
+- Nếu `HS` là `32×32`: khôi phục không gian lên `64×64` bằng chiếu ngược lặp `IBP` + bù tần số cao `Nullspace HF` để tạo `MS` (`5×64×64`) và `RGB` (`64×64×3`), rồi kết hợp với `HS` (`125×32×32`) đưa vào mô hình nhận diện.
+
+Chấp nhận mảng CHW/HWC, kiểm tra dung lượng, header mảng trước giải mã, số kênh, giá trị hữu hạn và kích thước không gian. Tệp không được lưu xuống ổ đĩa bởi endpoint.
 
 Ngoại lệ theo dữ liệu nguồn: HS 126 kênh được giữ 125 kênh đầu, đúng quy trình huấn luyện; không tự cắt số kênh tùy ý ở các định dạng khác.
 

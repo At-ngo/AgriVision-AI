@@ -88,11 +88,11 @@ UI đọc `/api/v1/health` để chỉ bật chế độ có checkpoint. Thiếu
 
 | Đầu vào | Định dạng | Giới hạn mặc định |
 |---|---|---|
-| RGB | PNG/JPG/JPEG | 10 MB, 24 triệu pixel |
-| MS | NPY/TIF/TIFF | 5 kênh, 50 MB |
-| HS | NPY/TIF/TIFF | 125 kênh, 50 MB |
+| HS (Cảm biến UAV) | NPY/TIF/TIFF | 125 kênh (450–950nm), 50 MB |
 
-Ba tệp đa phương thức cần cùng tên gốc. Phổ nhận CHW/HWC, giá trị hữu hạn, tối đa 128 MB sau giải mã; không tự bù nguồn thiếu. Quy trình huấn luyện dùng MS 64×64 và HS 32×32. Dùng dữ liệu cùng quy trình thu nhận với tập huấn luyện để đánh giá mô hình.
+Hệ thống chỉ yêu cầu tải lên **1 tệp siêu phổ HS** thu từ cảm biến UAV (hỗ trợ cả `32×32` và `64×64`, CHW hoặc HWC, tối đa 128 MB sau giải mã):
+- Nếu `HS` có độ phân giải `64×64`: hệ thống trích xuất trực tiếp đa phổ `MS` (`5×64×64`, các kênh `[8, 25, 50, 72, 96]`) và ảnh màu chuẩn `RGB` (`64×64×3`, giãn tương phản phân vị `2–98%` từng kênh `[50, 25, 8]`), sau đó nén `HS` xuống `32×32` để khớp đầu vào mô hình.
+- Nếu `HS` có độ phân giải `32×32` (như tệp `/HS` trong dataset): hệ thống nâng phân giải không gian lên `64×64` bằng chiếu ngược lặp `IBP` + bù tần số cao `Nullspace HF` để tái tạo `MS` (`5×64×64`) và `RGB` (`64×64×3`), rồi đưa tổ hợp `HS (32×32) + MS (64×64) + RGB (64×64)` vào mô hình nhận diện.
 
 Một số TIFF HS gốc có 126 kênh; hệ thống giữ 125 kênh đầu theo pipeline huấn luyện. Bốn mẫu validation có HS toàn số 0 cần checkpoint SS-CFNet để fallback; chế độ Spectral Ensemble riêng chưa phân tích được các mẫu đó.
 
