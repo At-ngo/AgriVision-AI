@@ -66,8 +66,8 @@ app = FastAPI(
     version=settings.APP_VERSION,
     description=(
         "Hệ thống REST API chẩn đoán bệnh nông nghiệp qua ảnh lá cây "
-        "dành cho phân hệ Giao diện người dùng (project2_ui - Khoa) "
-        "dựa trên mô hình học sâu từ (project3_model - Phát)."
+        "dành cho phân hệ Giao diện người dùng "
+        "dựa trên mô hình học sâu."
     ),
     lifespan=lifespan,
     docs_url="/docs",
